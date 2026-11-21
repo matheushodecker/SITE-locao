@@ -24,12 +24,17 @@ export function createStills(renderer) {
     comp.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.42, 0.5, 0.9));
     comp.addPass(new OutputPass());
     comp.render();
-    const blob = await new Promise((res) => renderer.domElement.toBlob(res, 'image/jpeg', quality));
+    let url = null;
+    try {
+      url = renderer.domElement.toDataURL('image/jpeg', quality);
+    } catch {
+      url = null;
+    }
     comp.dispose();
     rt.dispose();
     renderer.setPixelRatio(pr);
     renderer.setSize(prev.x, prev.y, false);
-    return blob ? URL.createObjectURL(blob) : null;
+    return url;
   }
 
   function toTexture(scene, camera, w, h, before) {
