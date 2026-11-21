@@ -1,0 +1,461 @@
+// Texturas procedurais desenhadas em <canvas>: nada de imagens externas.
+import * as THREE from 'three';
+import { rng } from './noise.js';
+
+export function canvas(w, h = w) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+export function toTexture(c, { repeat = null, srgb = true, aniso = 8 } = {}) {
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repeat[0], repeat[1]);
+  }
+  t.anisotropy = aniso;
+  return t;
+}
+
+const pick = (r, arr) => arr[Math.floor(r() * arr.length)];
+
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (v) => Math.max(0, Math.min(255, Math.round(v * (1 + amt))));
+  const r = f(n >> 16), g = f((n >> 8) & 255), b = f(n & 255);
+  return `rgb(${r},${g},${b})`;
+}
+
+function speckle(ctx, w, h, r, count, alpha = 0.08) {
+  for (let i = 0; i < count; i++) {
+    const v = r() > 0.5 ? 255 : 0;
+    ctx.fillStyle = `rgba(${v},${v},${v},${alpha * r()})`;
+    const s = 1 + r() * 2.5;
+    ctx.fillRect(r() * w, r() * h, s, s);
+  }
+}
+
+// Pedra em fiadas irregulares (quartzito claro), tileável. 1 tile = 4 m.
+export function stone(seed = 3, palette) {
+  const S = 1024;
+  const c = canvas(S);
+  const ctx = c.getContext('2d');
+  const r = rng(seed);
+  const tones = palette || ['#cbbfa9', '#b9ad97', '#d8cdb8', '#a89c87', '#c4b59c', '#998d7a', '#d3c3a5', '#b3a58e'];
+  ctx.fillStyle = '#5c5448';
+  ctx.fillRect(0, 0, S, S);
+  let y = 0;
+  const rows = [];
+  while (y < S) {
+    let hgt = 46 + Math.floor(r() * 70);
+    if (S - y - hgt < 46) hgt = S - y;
+    rows.push([y, hgt]);
+    y += hgt;
+  }
+  for (const [ry, rh] of rows) {
+    let x = -Math.floor(r() * 160);
+    while (x < S) {
+      const bw = 90 + Math.floor(r() * 190);
+      const base = pick(r, tones);
+      for (const ox of [0, S, -S]) {
+        const bx = x + ox;
+        if (bx + bw < 0 || bx > S) continue;
+        const g = ctx.createLinearGradient(bx, ry, bx + bw * 0.4, ry + rh);
+        g.addColorStop(0, shade(base, 0.07));
+        g.addColorStop(1, shade(base, -0.09));
+        ctx.fillStyle = g;
+        const inset = 3 + r() * 2;
+        ctx.beginPath();
+        ctx.roundRect(bx + inset, ry + inset, bw - inset * 2, rh - inset * 2, 5);
+        ctx.fill();
+      }
+      x += bw;
+    }
+  }
+  speckle(ctx, S, S, r, 26000, 0.12);
+  return c;
+}
+
+// Assoalho de madeira em réguas largas. 1 tile = 4 m.
+export function planks(seed = 5, tones = ['#b7875a', '#a97a4d', '#c19362', '#9e6f44', '#b07f52']) {
+  const S = 1024;
+  const c = canvas(S);
+  const ctx = c.getContext('2d');
+  const r = rng(seed);
+  const rowH = 64;
+  for (let y = 0; y < S; y += rowH) {
+    let x = -Math.floor(r() * 400);
+    while (x < S) {
+      const len = 300 + Math.floor(r() * 420);
+      const base = pick(r, tones);
+      for (const ox of [0, S]) {
+        const bx = x + ox;
+        ctx.fillStyle = base;
+        ctx.fillRect(bx, y, len, rowH);
+        for (let k = 0; k < 16; k++) {
+          ctx.strokeStyle = `rgba(60,35,15,${0.05 + r() * 0.1})`;
+          ctx.lineWidth = 0.6 + r() * 1.6;
+          ctx.beginPath();
+          const yy = y + r() * rowH;
+          const ph = r() * 6;
+          ctx.moveTo(bx, yy);
+          for (let s = 0; s <= len; s += 24) {
+            ctx.lineTo(bx + s, yy + Math.sin(s * 0.012 + ph) * 3);
+          }
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(40,22,10,0.55)';
+        ctx.fillRect(bx, y, 2, rowH);
+      }
+      x += len;
+    }
+    ctx.fillStyle = 'rgba(40,22,10,0.5)';
+    ctx.fillRect(0, y, S, 2);
+  }
+  speckle(ctx, S, S, r, 9000, 0.06);
+  return c;
+}
+
+// Forro de ripas de madeira.
+export function slats(seed = 9) {
+  const S = 512;
+  const c = canvas(S);
+  const ctx = c.getContext('2d');
+  const r = rng(seed);
+  ctx.fillStyle = '#3b2616';
+  ctx.fillRect(0, 0, S, S);
+  for (let x = 0; x < S; x += 32) {
+    const base = pick(r, ['#c18f5c', '#b48252', '#cc9a66', '#ad7b4b']);
+    const g = ctx.createLinearGradient(x, 0, x + 26, 0);
+    g.addColorStop(0, shade(base, 0.06));
+    g.addColorStop(1, shade(base, -0.12));
+    ctx.fillStyle = g;
+    ctx.fillRect(x + 3, 0, 24, S);
+    for (let k = 0; k < 5; k++) {
+      ctx.fillStyle = `rgba(70,40,18,${0.08 + r() * 0.08})`;
+      ctx.fillRect(x + 4 + r() * 20, 0, 1, S);
+    }
+  }
+  return c;
+}
+
+// Telha metálica grafite com junta em pé.
+export function roof() {
+  const S = 512;
+  const c = canvas(S);
+  const ctx = c.getContext('2d');
+  const r = rng(21);
+  ctx.fillStyle = '#2c3035';
+  ctx.fillRect(0, 0, S, S);
+  for (let x = 0; x < S; x += 64) {
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.fillRect(x, 0, 3, S);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(x + 3, 0, 3, S);
+    ctx.fillStyle = `rgba(255,255,255,${0.015 + r() * 0.03})`;
+    ctx.fillRect(x + 6, 0, 58, S);
+  }
+  speckle(ctx, S, S, r, 4000, 0.05);
+  return c;
+}
+
+// Piso externo em placas grandes.
+export function pavers() {
+  const S = 1024;
+  const c = canvas(S);
+  const ctx = c.getContext('2d');
+  const r = rng(33);
+  ctx.fillStyle = '#6d675d';
+  ctx.fillRect(0, 0, S, S);
+  for (let y = 0; y < S; y += 256) {
+    for (let x = 0; x < S; x += 512) {
+      const off = (y / 256) % 2 ? 256 : 0;
+      for (const ox of [0, S]) {
+        ctx.fillStyle = pick(r, ['#bdb3a2', '#b2a895', '#c6bcab', '#aba08d']);
+        ctx.fillRect(x + off - ox + 4, y + 4, 504, 248);
+      }
+    }
+  }
+  speckle(ctx, S, S, r, 20000, 0.1);
+  return c;
+}
+
+// Vidro iluminado por dentro: degradê quente, silhuetas, pendentes e caixilhos.
+export function windowGlow({ w = 512, h = 512, cols = 4, floors = 2, seed = 1, door = false, shelves = true, sky = 0.35 } = {}) {
+  const c = canvas(w, h);
+  const ctx = c.getContext('2d');
+  const r = rng(seed);
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, '#d9822e');
+  g.addColorStop(0.5, '#f5a443');
+  g.addColorStop(1, '#ffc56a');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  // poças de luz
+  for (let i = 0; i < 5; i++) {
+    const x = r() * w, y = h * (0.2 + r() * 0.7);
+    const rg = ctx.createRadialGradient(x, y, 0, x, y, w * 0.35);
+    rg.addColorStop(0, 'rgba(255,226,160,0.8)');
+    rg.addColorStop(1, 'rgba(255,214,140,0)');
+    ctx.fillStyle = rg;
+    ctx.fillRect(0, 0, w, h);
+  }
+  const floorY = (k) => h - (h / floors) * k;
+  // parede de fundo com estantes e móveis em silhueta
+  for (let f = 0; f < floors; f++) {
+    const y1 = floorY(f);
+    const y0 = floorY(f + 1);
+    const fh = y1 - y0;
+    if (shelves && r() > 0.3) {
+      const sx = w * (0.1 + r() * 0.4);
+      const sw = w * (0.2 + r() * 0.25);
+      ctx.fillStyle = 'rgba(120,70,30,0.35)';
+      ctx.fillRect(sx, y0 + fh * 0.25, sw, fh * 0.6);
+      ctx.fillStyle = 'rgba(70,40,15,0.55)';
+      for (let k = 0; k < 4; k++) ctx.fillRect(sx, y0 + fh * (0.3 + k * 0.15), sw, 3);
+    }
+    // sofá / mesa
+    ctx.fillStyle = 'rgba(80,45,20,0.6)';
+    const fx = w * r() * 0.6;
+    ctx.fillRect(fx, y1 - fh * 0.2, w * (0.2 + r() * 0.2), fh * 0.14);
+    // pendentes
+    for (let k = 0; k < 2; k++) {
+      const lx = w * (0.15 + r() * 0.7);
+      const ly = y0 + fh * (0.18 + r() * 0.2);
+      ctx.strokeStyle = 'rgba(40,25,10,0.5)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(lx, y0);
+      ctx.lineTo(lx, ly);
+      ctx.stroke();
+      const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, w * 0.06);
+      lg.addColorStop(0, 'rgba(255,255,240,1)');
+      lg.addColorStop(0.3, 'rgba(255,240,200,0.8)');
+      lg.addColorStop(1, 'rgba(255,220,160,0)');
+      ctx.fillStyle = lg;
+      ctx.fillRect(lx - w * 0.06, ly - w * 0.06, w * 0.12, w * 0.12);
+    }
+    // laje entre pavimentos
+    if (f > 0) {
+      ctx.fillStyle = '#17191b';
+      ctx.fillRect(0, y1 - 10, w, 16);
+      ctx.fillStyle = 'rgba(255,214,150,0.9)';
+      ctx.fillRect(0, y1 + 6, w, 2);
+    }
+  }
+  // reflexo frio do céu na parte alta do vidro
+  const sg = ctx.createLinearGradient(0, 0, w * 0.3, h * 0.6);
+  sg.addColorStop(0, `rgba(120,170,210,${sky})`);
+  sg.addColorStop(1, 'rgba(120,170,210,0)');
+  ctx.fillStyle = sg;
+  ctx.fillRect(0, 0, w, h);
+  // caixilhos
+  ctx.fillStyle = '#141619';
+  const m = Math.max(4, w / 110);
+  for (let i = 0; i <= cols; i++) {
+    const x = (w / cols) * i;
+    ctx.fillRect(x - m / 2, 0, m, h);
+  }
+  ctx.fillRect(0, 0, w, m * 1.5);
+  ctx.fillRect(0, h - m * 1.5, w, m * 1.5);
+  for (let f = 1; f <= floors; f++) {
+    const y = floorY(f) + (h / floors) * 0.78;
+    if (f < floors || floors === 1) ctx.fillRect(0, y, w, m * 0.7);
+  }
+  if (door) {
+    const dw = w / cols;
+    const dx = w / 2 - dw / 2;
+    ctx.fillStyle = 'rgba(255,250,235,0.35)';
+    ctx.fillRect(dx + m, h - (h / floors) * 0.78, dw - 2 * m, (h / floors) * 0.78 - m);
+    ctx.fillStyle = '#141619';
+    ctx.fillRect(dx + dw * 0.18, h - (h / floors) * 0.45, 3, (h / floors) * 0.2);
+  }
+  return c;
+}
+
+// Água da piscina iluminada.
+export function pool() {
+  const S = 512;
+  const c = canvas(S);
+  const ctx = c.getContext('2d');
+  const r = rng(44);
+  const g = ctx.createRadialGradient(S / 2, S / 2, 10, S / 2, S / 2, S * 0.7);
+  g.addColorStop(0, '#8ff3ff');
+  g.addColorStop(0.6, '#2fc4e6');
+  g.addColorStop(1, '#0e7fa8');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+  ctx.strokeStyle = 'rgba(220,255,255,0.35)';
+  for (let i = 0; i < 140; i++) {
+    ctx.lineWidth = 0.6 + r() * 1.5;
+    ctx.beginPath();
+    const x = r() * S, y = r() * S;
+    ctx.moveTo(x, y);
+    ctx.bezierCurveTo(x + 20 * r(), y - 18, x + 30, y + 12 * r(), x + 46 * r(), y + 4);
+    ctx.stroke();
+  }
+  return c;
+}
+
+// Tapete com padrão geométrico.
+export function rug(seed = 7, colors = ['#d9cfbf', '#b9ab95', '#6f5a45']) {
+  const S = 512;
+  const c = canvas(S);
+  const ctx = c.getContext('2d');
+  const r = rng(seed);
+  ctx.fillStyle = colors[0];
+  ctx.fillRect(0, 0, S, S);
+  ctx.strokeStyle = colors[2];
+  ctx.lineWidth = 10;
+  ctx.strokeRect(22, 22, S - 44, S - 44);
+  ctx.lineWidth = 3;
+  ctx.strokeRect(44, 44, S - 88, S - 88);
+  ctx.fillStyle = colors[1];
+  for (let y = 70; y < S - 70; y += 38) {
+    for (let x = 70; x < S - 70; x += 38) {
+      if ((x + y) % 76 === 0) ctx.fillRect(x, y, 18, 18);
+    }
+  }
+  speckle(ctx, S, S, r, 18000, 0.12);
+  return c;
+}
+
+// Tapete persa para o estúdio.
+export function persian() {
+  const S = 512;
+  const c = canvas(S);
+  const ctx = c.getContext('2d');
+  const r = rng(77);
+  ctx.fillStyle = '#7a2f2a';
+  ctx.fillRect(0, 0, S, S);
+  ctx.strokeStyle = '#d8c4a0';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(16, 16, S - 32, S - 32);
+  ctx.fillStyle = '#2c3a5a';
+  ctx.fillRect(36, 36, S - 72, S - 72);
+  ctx.fillStyle = '#8f3b33';
+  ctx.fillRect(56, 56, S - 112, S - 112);
+  ctx.save();
+  ctx.translate(S / 2, S / 2);
+  for (let k = 0; k < 4; k++) {
+    ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = '#d8c4a0';
+    ctx.beginPath();
+    ctx.moveTo(0, -150);
+    ctx.lineTo(40, -60);
+    ctx.lineTo(0, -20);
+    ctx.lineTo(-40, -60);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#2c3a5a';
+  ctx.beginPath();
+  ctx.arc(0, 0, 34, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  speckle(ctx, S, S, r, 30000, 0.15);
+  return c;
+}
+
+// Quadro abstrato em pinceladas largas.
+export function painting(seed = 4, palette = ['#1b1b1b', '#b5462e', '#c9a46a', '#3a4d63']) {
+  const W = 512, H = 640;
+  const c = canvas(W, H);
+  const ctx = c.getContext('2d');
+  const r = rng(seed);
+  ctx.fillStyle = '#efe9df';
+  ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 14; i++) {
+    ctx.strokeStyle = pick(r, palette);
+    ctx.globalAlpha = 0.55 + r() * 0.45;
+    ctx.lineWidth = 8 + r() * 46;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    const x = W * (0.15 + r() * 0.7), y = H * (0.15 + r() * 0.7);
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + (r() - 0.5) * 300, y + (r() - 0.5) * 300, x + (r() - 0.5) * 260, y + (r() - 0.5) * 260);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  speckle(ctx, W, H, r, 12000, 0.06);
+  return c;
+}
+
+// Letreiro gigante: texto branco sobre fundo transparente, recortado na altura das maiúsculas.
+export function wordmark(text, font) {
+  const W = 4096;
+  const probe = canvas(16).getContext('2d');
+  const setFont = (ctx, s) => {
+    ctx.font = `900 ${s}px ${font}`;
+    if ('fontStretch' in ctx) ctx.fontStretch = 'semi-expanded';
+    if ('letterSpacing' in ctx) ctx.letterSpacing = `${-s * 0.015}px`;
+  };
+  setFont(probe, 600);
+  const w0 = probe.measureText(text).width;
+  const size = (600 * W * 0.97) / w0;
+  setFont(probe, size);
+  const m = probe.measureText(text);
+  const asc = Math.ceil(m.actualBoundingBoxAscent || size * 0.72);
+  const pad = Math.ceil(size * 0.04);
+  const H = asc + pad * 2;
+  const c = canvas(W, H);
+  const ctx = c.getContext('2d');
+  setFont(ctx, size);
+  const g = ctx.createLinearGradient(0, pad, 0, H - pad);
+  g.addColorStop(0, '#ffffff');
+  g.addColorStop(1, '#e4eff6');
+  ctx.fillStyle = g;
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(text, (W - m.width) / 2, H - pad);
+  return { canvas: c, aspect: W / H, pad: pad / H };
+}
+
+// Silhueta de pinheiro para billboards cruzados (fundo transparente).
+export function pineSprite(seed = 1) {
+  const W = 256, H = 512;
+  const c = canvas(W, H);
+  const ctx = c.getContext('2d');
+  const r = rng(seed);
+  const cx = W / 2;
+  ctx.fillStyle = '#2a1d14';
+  ctx.fillRect(cx - 4, H * 0.82, 8, H * 0.18);
+  const tiers = 9 + Math.floor(r() * 4);
+  for (let i = 0; i < tiers; i++) {
+    const t = i / (tiers - 1);
+    const yBase = H * (0.86 - t * 0.8);
+    const halfW = (W * 0.46) * Math.pow(1 - t, 0.85) * (0.85 + r() * 0.3) + 6;
+    const hgt = H * 0.16 * (1 - t * 0.5);
+    const g = ctx.createLinearGradient(cx - halfW, 0, cx + halfW, 0);
+    const a = 0.85 + r() * 0.15;
+    g.addColorStop(0, `rgba(44,78,66,${a})`);
+    g.addColorStop(0.45, `rgba(23,44,36,${a})`);
+    g.addColorStop(1, `rgba(13,27,24,${a})`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(cx, yBase - hgt);
+    const steps = 9;
+    for (let k = 0; k <= steps; k++) {
+      const u = k / steps;
+      const x = cx + halfW * u;
+      const y = yBase - hgt * (1 - u) + (k % 2 ? -r() * 10 : r() * 8);
+      ctx.lineTo(x + (k % 2 ? -r() * 8 : 0), y);
+    }
+    for (let k = steps; k >= 0; k--) {
+      const u = k / steps;
+      const x = cx - halfW * u;
+      const y = yBase - hgt * (1 - u) + (k % 2 ? -r() * 10 : r() * 8);
+      ctx.lineTo(x + (k % 2 ? r() * 8 : 0), y);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = '#152a22';
+  ctx.beginPath();
+  ctx.moveTo(cx - 3, H * 0.08);
+  ctx.lineTo(cx, H * 0.0);
+  ctx.lineTo(cx + 3, H * 0.08);
+  ctx.fill();
+  return c;
+}

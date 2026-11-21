@@ -1,0 +1,574 @@
+// Interiores: grande salão (pé-direito duplo), cozinha/jantar e estúdio com o notebook.
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { rng } from './noise.js';
+import * as T from './textures.js';
+
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+
+function worldUV(geo, sx, sy) {
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * sx, uv.getY(i) * sy);
+  return geo;
+}
+
+// Parede com aberturas retangulares. axis 'x': corre em x (z fixo); axis 'z': corre em z (x fixo).
+function wall(group, mat, axis, fixed, u0, u1, H, openings = [], t = 0.3) {
+  const cuts = new Set([u0, u1]);
+  openings.forEach((o) => { cuts.add(Math.max(u0, o.u0)); cuts.add(Math.min(u1, o.u1)); });
+  const us = [...cuts].sort((a, b) => a - b);
+  for (let i = 0; i < us.length - 1; i++) {
+    const a = us[i], b = us[i + 1];
+    if (b - a < 1e-3) continue;
+    const mid = (a + b) / 2;
+    const covering = openings.filter((o) => o.u0 <= mid && o.u1 >= mid).sort((p, q) => p.v0 - q.v0);
+    let v = 0;
+    const spans = [];
+    for (const o of covering) {
+      if (o.v0 > v) spans.push([v, o.v0]);
+      v = Math.max(v, o.v1);
+    }
+    if (v < H) spans.push([v, H]);
+    for (const [v0, v1] of spans) {
+      const m = new THREE.Mesh(axis === 'x' ? box(b - a, v1 - v0, t) : box(t, v1 - v0, b - a), mat);
+      if (axis === 'x') m.position.set(mid, (v0 + v1) / 2, fixed);
+      else m.position.set(fixed, (v0 + v1) / 2, mid);
+      group.add(m);
+    }
+  }
+}
+
+// Caixilhos finos dentro de uma abertura.
+function mullions(group, mat, axis, fixed, o, cols, rows = 1) {
+  const w = o.u1 - o.u0, h = o.v1 - o.v0;
+  const add = (cx, cy, sw, sh) => {
+    const m = new THREE.Mesh(axis === 'x' ? box(sw, sh, 0.08) : box(0.08, sh, sw), mat);
+    if (axis === 'x') m.position.set(cx, cy, fixed);
+    else m.position.set(fixed, cy, cx);
+    group.add(m);
+  };
+  for (let i = 0; i <= cols; i++) add(o.u0 + (w / cols) * i, o.v0 + h / 2, 0.07, h);
+  for (let j = 0; j <= rows; j++) add(o.u0 + w / 2, o.v0 + (h / rows) * j, w, 0.07);
+}
+
+function books(group, x0, x1, zFace, y0, shelves, shelfGap, facing, r) {
+  const palette = ['#7a3b2e', '#2f4858', '#c9b79c', '#5b6b4a', '#8c6d46', '#26292c', '#d8d2c4', '#a2553a', '#3c3f58'];
+  const list = [];
+  for (let s = 0; s < shelves; s++) {
+    let x = x0 + 0.05;
+    while (x < x1 - 0.1) {
+      if (r() < 0.08) { x += 0.15 + r() * 0.3; continue; }
+      const w = 0.03 + r() * 0.045;
+      const h = 0.2 + r() * 0.12;
+      list.push({ x: x + w / 2, y: y0 + s * shelfGap + h / 2 + 0.02, w, h, c: palette[Math.floor(r() * palette.length)], tilt: r() < 0.04 ? 0.25 : 0 });
+      x += w + 0.004;
+    }
+  }
+  const mesh = new THREE.InstancedMesh(box(1, 1, 0.2), new THREE.MeshStandardMaterial({ roughness: 0.8 }), list.length);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const c = new THREE.Color();
+  list.forEach((b, i) => {
+    // facing: eixo ao longo do qual as lombadas olham (+1/-1 em z, ou 'x')
+    let p, sc;
+    if (facing === 'x+' || facing === 'x-') {
+      p = new THREE.Vector3(zFace, b.y, b.x);
+      sc = new THREE.Vector3(1, b.h, b.w);
+      q.setFromEuler(new THREE.Euler(b.tilt, Math.PI / 2, 0));
+    } else {
+      p = new THREE.Vector3(b.x, b.y, zFace);
+      sc = new THREE.Vector3(b.w, b.h, 1);
+      q.setFromEuler(new THREE.Euler(0, 0, b.tilt));
+    }
+    m.compose(p, q, sc);
+    mesh.setMatrixAt(i, m);
+    mesh.setColorAt(i, c.set(b.c));
+  });
+  group.add(mesh);
+}
+
+export function buildInterior(renderer) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#0c1a28');
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.16;
+  const r = rng(321);
+  const g = new THREE.Group();
+  scene.add(g);
+
+  const plankTex = T.toTexture(T.planks(5), { repeat: [1, 1] });
+  const slatTex = T.toTexture(T.slats(9), { repeat: [1, 1] });
+  const stoneTex = T.toTexture(T.stone(8, ['#b3a690', '#a39682', '#c2b59e', '#958872', '#ad9f87', '#8b7f6b']), { repeat: [1 / 3, 1 / 3] });
+  const M = {
+    plaster: new THREE.MeshStandardMaterial({ color: '#d8cbb6', roughness: 0.95 }),
+    plasterWarm: new THREE.MeshStandardMaterial({ color: '#d9c7ab', roughness: 0.95 }),
+    floor: new THREE.MeshStandardMaterial({ map: plankTex, roughness: 0.42, color: '#e6cfb2' }),
+    slats: new THREE.MeshStandardMaterial({ map: slatTex, roughness: 0.75, side: THREE.DoubleSide }),
+    stone: new THREE.MeshStandardMaterial({ map: stoneTex, bumpMap: stoneTex, bumpScale: 1.2, roughness: 0.9 }),
+    steel: new THREE.MeshStandardMaterial({ color: '#16181b', roughness: 0.45, metalness: 0.6 }),
+    walnut: new THREE.MeshStandardMaterial({ color: '#5a3a24', roughness: 0.55 }),
+    oak: new THREE.MeshStandardMaterial({ color: '#a77a4c', roughness: 0.6 }),
+    beam: new THREE.MeshStandardMaterial({ color: '#3b2a1e', roughness: 0.7 }),
+    fabric: new THREE.MeshStandardMaterial({ color: '#d6cdbf', roughness: 1 }),
+    fabricDark: new THREE.MeshStandardMaterial({ color: '#6c5e50', roughness: 1 }),
+    quartz: new THREE.MeshStandardMaterial({ color: '#f1eee8', roughness: 0.22 }),
+    leaf: new THREE.MeshStandardMaterial({ color: '#2f4a2c', roughness: 0.9 }),
+    pot: new THREE.MeshStandardMaterial({ color: '#2b2a28', roughness: 0.7 }),
+    glow: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.7, 1.05) }),
+    glowSoft: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 0.9, 0.55) }),
+    fire: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 1.9, 0.45) }),
+    black: new THREE.MeshStandardMaterial({ color: '#0f0f10', roughness: 0.5 }),
+    glass: new THREE.MeshBasicMaterial({ color: '#9fc6e6', transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide }),
+  };
+
+  const floorGeo = (w, d) => worldUV(new THREE.PlaneGeometry(w, d), w / 4, d / 4).rotateX(-Math.PI / 2);
+  const addFloor = (x0, x1, z0, z1) => {
+    const f = new THREE.Mesh(floorGeo(x1 - x0, z1 - z0), M.floor);
+    f.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
+    g.add(f);
+  };
+
+  // ======== GRANDE SALÃO x[-7,7] z[-16,0] ========
+  const GH = 6.5, RIDGE = 10;
+  addFloor(-7, 7, -16, 0);
+  // parede esquerda (escada) e direita (abertura para a cozinha)
+  wall(g, M.plaster, 'z', -7.15, -16, 0, GH);
+  wall(g, M.plaster, 'z', 7.15, -16, 0, GH, [{ u0: -12, u1: -4.4, v0: 0, v1: 3.7 }]);
+  // fundo com duas janelas altas e lareira de pedra
+  const backWins = [{ u0: -5.4, u1: -3.6, v0: 0.4, v1: 6.2 }, { u0: 3.6, u1: 5.4, v0: 0.4, v1: 6.2 }];
+  wall(g, M.plaster, 'x', -16.15, -7, 7, GH, backWins);
+  backWins.forEach((o) => mullions(g, M.steel, 'x', -16.05, o, 1, 3));
+  // oitão do fundo (triângulo)
+  const tri = new THREE.Shape([new THREE.Vector2(-7.3, 0), new THREE.Vector2(7.3, 0), new THREE.Vector2(0, RIDGE - GH)]);
+  const triMesh = new THREE.Mesh(new THREE.ShapeGeometry(tri), M.plaster);
+  triMesh.position.set(0, GH, -16);
+  g.add(triMesh);
+  // frente de vidro (por onde se entra)
+  const frontO = { u0: -6.8, u1: 6.8, v0: 0, v1: GH - 0.2 };
+  mullions(g, M.steel, 'x', 0.05, frontO, 6, 2);
+  const frontTri = new THREE.Mesh(new THREE.ShapeGeometry(tri), M.glass);
+  frontTri.position.set(0, GH, 0.05);
+  g.add(frontTri);
+  // forro inclinado de ripas
+  const slope = Math.hypot(7.4, RIDGE - GH);
+  const ang = Math.atan2(RIDGE - GH, 7.4);
+  for (const side of [-1, 1]) {
+    const geo = worldUV(new THREE.PlaneGeometry(slope, 16.4), slope / 2.2, 16.4 / 2.2);
+    const c = new THREE.Mesh(geo, M.slats);
+    c.rotation.set(-Math.PI / 2, 0, -side * ang, 'ZYX');
+    c.position.set(side * 3.7, (GH + RIDGE) / 2, -8);
+    g.add(c);
+  }
+  // tirantes escuros
+  for (const z of [-3.6, -12.4]) {
+    const tb = new THREE.Mesh(box(14.3, 0.32, 0.26), M.beam);
+    tb.position.set(0, GH - 0.1, z);
+    g.add(tb);
+  }
+  const ridgeBeam = new THREE.Mesh(box(0.34, 0.4, 16.4), M.beam);
+  ridgeBeam.position.set(0, RIDGE - 0.25, -8);
+  g.add(ridgeBeam);
+  // lareira em pedra
+  const breast = new THREE.Mesh(box(4.6, RIDGE, 0.6), M.stone);
+  breast.position.set(0, RIDGE / 2, -15.7);
+  g.add(breast);
+  const firebox = new THREE.Mesh(box(3.8, 0.7, 0.1), M.black);
+  firebox.position.set(0, 0.95, -15.38);
+  g.add(firebox);
+  const flame = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.26), M.fire);
+  flame.position.set(0, 0.86, -15.32);
+  g.add(flame);
+  const hearth = new THREE.Mesh(box(5.2, 0.32, 0.9), M.stone);
+  hearth.position.set(0, 0.16, -15.1);
+  g.add(hearth);
+  // escada flutuante
+  for (let k = 0; k < 21; k++) {
+    const st = new THREE.Mesh(box(1.25, 0.09, 0.42), M.oak);
+    st.position.set(-6.38, 0.19 + k * 0.185, -2.6 - k * 0.45);
+    g.add(st);
+  }
+  const mezz = new THREE.Mesh(box(3.2, 0.3, 4), M.oak);
+  mezz.position.set(-5.4, 4.0, -14);
+  g.add(mezz);
+  const mezzGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 4), M.glass);
+  mezzGlass.rotation.y = Math.PI / 2;
+  mezzGlass.position.set(-3.8, 4.7, -14);
+  g.add(mezzGlass);
+  const rail = new THREE.Mesh(box(0.05, 0.05, 10.2), M.steel);
+  rail.position.set(-5.75, 2.9, -7.3);
+  rail.rotation.x = Math.atan2(3.9, 9.45);
+  g.add(rail);
+  // tapete, sofá, mesa, poltronas
+  const rugM = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 4.6).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: T.toTexture(T.rug(7)), roughness: 1 }));
+  rugM.position.set(0.3, 0.012, -11.2);
+  g.add(rugM);
+  const sofa = new THREE.Group();
+  const sSeat = new THREE.Mesh(box(4.6, 0.42, 1.05), M.fabric);
+  sSeat.position.set(0, 0.21, 0);
+  const sBack = new THREE.Mesh(box(4.6, 0.85, 0.26), M.fabric);
+  sBack.position.set(0, 0.42, 0.42);
+  const sArm = new THREE.Mesh(box(1.05, 0.42, 2.6), M.fabric);
+  sArm.position.set(-2.82, 0.21, -0.78);
+  const sArmB = new THREE.Mesh(box(0.26, 0.85, 2.6), M.fabric);
+  sArmB.position.set(-3.22, 0.42, -0.78);
+  const cush = new THREE.Mesh(box(0.5, 0.42, 0.14), M.fabricDark);
+  cush.position.set(1.6, 0.62, 0.22);
+  cush.rotation.z = 0.2;
+  sofa.add(sSeat, sBack, sArm, sArmB, cush);
+  sofa.position.set(0.6, 0, -9.3);
+  g.add(sofa);
+  const ct = new THREE.Mesh(box(1.8, 0.36, 0.95), M.walnut);
+  ct.position.set(0.5, 0.18, -11.6);
+  g.add(ct);
+  for (const x of [-2.6, 3.6]) {
+    const ch = new THREE.Group();
+    const seat = new THREE.Mesh(box(0.95, 0.4, 0.95), M.fabricDark);
+    seat.position.y = 0.2;
+    const back = new THREE.Mesh(box(0.95, 0.75, 0.2), M.fabricDark);
+    back.position.set(0, 0.45, 0.4);
+    ch.add(seat, back);
+    ch.position.set(x, 0, -13.2);
+    ch.rotation.y = x < 0 ? -2.3 : 2.3;
+    g.add(ch);
+  }
+  // vasos com plantas
+  const plant = (x, z, s = 1) => {
+    const p = new THREE.Group();
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.32 * s, 0.26 * s, 0.6 * s, 18), M.pot);
+    pot.position.y = 0.3 * s;
+    p.add(pot);
+    for (let i = 0; i < 9; i++) {
+      const lf = new THREE.Mesh(new THREE.SphereGeometry(0.28 * s * (0.7 + r() * 0.6), 10, 8), M.leaf);
+      lf.position.set((r() - 0.5) * 0.7 * s, (0.9 + r() * 1.3) * s, (r() - 0.5) * 0.7 * s);
+      lf.scale.set(1, 0.7, 1);
+      p.add(lf);
+    }
+    p.position.set(x, 0, z);
+    g.add(p);
+  };
+  plant(-6.2, -15.1, 1.2);
+  plant(6.2, -15.1, 1.1);
+  plant(6.3, -0.9, 0.9);
+  // lustre de anéis
+  const rings = new THREE.Group();
+  [1.5, 1.05, 0.62].forEach((rad, i) => {
+    const t = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.035, 8, 64), M.glow);
+    t.rotation.x = Math.PI / 2;
+    t.position.y = -i * 0.42;
+    rings.add(t);
+  });
+  rings.position.set(0.3, 6.4, -9.5);
+  g.add(rings);
+  for (const a of [0, 2.1, 4.2]) {
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 3.5), M.steel);
+    cable.position.set(0.3 + Math.cos(a) * 1.5, 8.15, -9.5 + Math.sin(a) * 1.5);
+    g.add(cable);
+  }
+  // quadro na parede direita
+  const art = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 2.5), new THREE.MeshStandardMaterial({ map: T.toTexture(T.painting(4)), roughness: 0.9 }));
+  art.rotation.y = -Math.PI / 2;
+  art.position.set(6.98, 2.7, -2.2);
+  g.add(art);
+  const artFrame = new THREE.Mesh(box(0.06, 2.6, 2.1), M.black);
+  artFrame.position.set(7.0, 2.7, -2.2);
+  g.add(artFrame);
+  const art2 = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.0), new THREE.MeshStandardMaterial({ map: T.toTexture(T.painting(11, ['#151515', '#d8d0c0', '#8a6a3e'])), roughness: 0.9 }));
+  art2.position.set(-1.1, 3.3, -15.39);
+  art2.visible = false;
+  g.add(art2);
+
+  // ======== COZINHA / JANTAR x[7,25] z[-14,-2] ========
+  const KH = 4.2;
+  addFloor(7, 25, -14, -2);
+  const kFront = { u0: 8.4, u1: 23.6, v0: 0.5, v1: 3.7 };
+  wall(g, M.plaster, 'x', -1.85, 7, 25, KH, [kFront]);
+  mullions(g, M.steel, 'x', -1.8, kFront, 6, 1);
+  wall(g, M.plaster, 'x', -14.15, 7, 25, KH);
+  const kCeil = new THREE.Mesh(new THREE.PlaneGeometry(18, 12).rotateX(Math.PI / 2), M.plasterWarm);
+  kCeil.position.set(16, KH, -8);
+  g.add(kCeil);
+  for (let x = 8.5; x < 25; x += 2.6) {
+    const b = new THREE.Mesh(box(0.28, 0.38, 12), M.beam);
+    b.position.set(x, KH - 0.19, -8);
+    g.add(b);
+  }
+  // marcenaria ao fundo
+  const cab = new THREE.Mesh(box(13, 0.9, 0.65), M.walnut);
+  cab.position.set(17.5, 0.45, -13.6);
+  g.add(cab);
+  const ctop = new THREE.Mesh(box(13, 0.05, 0.7), M.quartz);
+  ctop.position.set(17.5, 0.92, -13.6);
+  g.add(ctop);
+  const splash = new THREE.Mesh(box(13, 0.8, 0.05), M.stone);
+  splash.position.set(17.5, 1.35, -13.95);
+  g.add(splash);
+  const upper = new THREE.Mesh(box(13, 1.6, 0.4), M.walnut);
+  upper.position.set(17.5, 2.6, -13.8);
+  g.add(upper);
+  const led = new THREE.Mesh(box(12.6, 0.02, 0.04), M.glow);
+  led.position.set(17.5, 1.79, -13.6);
+  g.add(led);
+  const tall = new THREE.Mesh(box(3.2, KH - 0.4, 0.7), M.walnut);
+  tall.position.set(9.4, (KH - 0.4) / 2, -13.6);
+  g.add(tall);
+  const niche = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.5), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 0.36, 0.2) }));
+  niche.position.set(9.4, 1.9, -13.24);
+  g.add(niche);
+  for (let k = 0; k < 3; k++) {
+    const sh = new THREE.Mesh(box(2.2, 0.04, 0.3), M.walnut);
+    sh.position.set(9.4, 1.35 + k * 0.5, -13.15);
+    g.add(sh);
+  }
+  // ilha
+  const island = new THREE.Mesh(box(6, 0.9, 1.3), M.walnut);
+  island.position.set(18.5, 0.45, -10.4);
+  g.add(island);
+  const itop = new THREE.Mesh(box(6.1, 0.07, 1.4), M.quartz);
+  itop.position.set(18.5, 0.93, -10.4);
+  g.add(itop);
+  for (let k = 0; k < 4; k++) {
+    const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.72, 16), M.oak);
+    stool.position.set(16.4 + k * 1.4, 0.36, -9.4);
+    g.add(stool);
+  }
+  const bar = new THREE.Mesh(box(4.2, 0.05, 0.06), M.glow);
+  bar.position.set(18.5, 2.75, -10.4);
+  g.add(bar);
+  const barBody = new THREE.Mesh(box(4.3, 0.08, 0.12), M.steel);
+  barBody.position.set(18.5, 2.8, -10.4);
+  g.add(barBody);
+  // mesa de jantar
+  const table = new THREE.Mesh(box(5.6, 0.08, 1.15), M.walnut);
+  table.position.set(13, 0.76, -4.2);
+  g.add(table);
+  for (const x of [10.6, 15.4]) {
+    const leg = new THREE.Mesh(box(0.1, 0.72, 0.9), M.steel);
+    leg.position.set(x, 0.36, -4.2);
+    g.add(leg);
+  }
+  for (let k = 0; k < 5; k++) {
+    for (const s of [-1, 1]) {
+      const chair = new THREE.Group();
+      const seat = new THREE.Mesh(box(0.48, 0.06, 0.46), M.oak);
+      seat.position.y = 0.46;
+      const back = new THREE.Mesh(box(0.48, 0.5, 0.05), M.oak);
+      back.position.set(0, 0.72, 0.22 * s);
+      chair.add(seat, back);
+      chair.position.set(11 + k * 1.0, 0, -4.2 + s * 0.85);
+      g.add(chair);
+    }
+  }
+  for (let k = 0; k < 5; k++) {
+    const pend = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), M.glow);
+    pend.position.set(11 + k * 1.0, 2.35 + (k % 2) * 0.18, -4.2);
+    g.add(pend);
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, KH - 2.4), M.steel);
+    cable.position.set(11 + k * 1.0, (KH + 2.4) / 2, -4.2);
+    g.add(cable);
+  }
+  // divisória de aço e vidro para o estúdio
+  const door = { u0: -9.4, u1: -6.6, v0: 0, v1: 2.7 };
+  const partO = { u0: -14, u1: -2, v0: 0, v1: KH };
+  mullions(g, M.steel, 'z', 25, { u0: -14, u1: -9.4, v0: 0, v1: KH }, 3, 2);
+  mullions(g, M.steel, 'z', 25, { u0: -6.6, u1: -2, v0: 0, v1: KH }, 3, 2);
+  mullions(g, M.steel, 'z', 25, { u0: door.u0, u1: door.u1, v0: door.v1, v1: KH }, 2, 1);
+  void partO;
+
+  // ======== ESTÚDIO x[25,33] z[-14,-2] ========
+  const SH = 3.4;
+  addFloor(25, 33, -14, -2);
+  const sWin = { u0: -10, u1: -6, v0: 0.85, v1: 3.0 };
+  wall(g, M.plaster, 'z', 33.15, -14, -2, SH, [sWin]);
+  mullions(g, M.steel, 'z', 33.05, sWin, 2, 1);
+  wall(g, M.plaster, 'x', -14.15, 25, 33, SH);
+  wall(g, M.plaster, 'x', -1.85, 25, 33, SH);
+  const sCeil = new THREE.Mesh(new THREE.PlaneGeometry(8, 12).rotateX(Math.PI / 2), M.plasterWarm);
+  sCeil.position.set(29, SH, -8);
+  g.add(sCeil);
+  const sBeam = new THREE.Mesh(box(8, 0.3, 0.3), M.beam);
+  sBeam.position.set(29, SH - 0.15, -8);
+  g.add(sBeam);
+  // estantes ao lado da janela
+  for (const [z0, z1] of [[-14, -10.25], [-5.75, -2]]) {
+    const sh = new THREE.Mesh(box(0.42, SH, z1 - z0), M.walnut);
+    sh.position.set(32.75, SH / 2, (z0 + z1) / 2);
+    g.add(sh);
+    for (let k = 0; k < 6; k++) {
+      const shelf = new THREE.Mesh(box(0.44, 0.04, z1 - z0 - 0.1), M.oak);
+      shelf.position.set(32.5, 0.3 + k * 0.5, (z0 + z1) / 2);
+      g.add(shelf);
+    }
+    books(g, z0 + 0.1, z1 - 0.1, 32.45, 0.32, 6, 0.5, 'x-', r);
+  }
+  // mesa, luminária, livros, notebook
+  const desk = new THREE.Mesh(box(1.2, 0.05, 2.4), M.walnut);
+  desk.position.set(31.15, 0.75, -8);
+  g.add(desk);
+  for (const z of [-9.1, -6.9]) {
+    const leg = new THREE.Mesh(box(1.0, 0.72, 0.05), M.steel);
+    leg.position.set(31.15, 0.36, z);
+    g.add(leg);
+  }
+  const lampBase = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), new THREE.MeshStandardMaterial({ color: '#b0582c', roughness: 0.4 }));
+  lampBase.scale.y = 1.25;
+  lampBase.position.set(31.35, 0.91, -9.05);
+  g.add(lampBase);
+  const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 0.2, 20, 1, true), M.glowSoft);
+  shade.position.set(31.35, 1.17, -9.05);
+  g.add(shade);
+  const stack = [['#2f4858', 0.3], ['#c9b79c', 0.28], ['#7a3b2e', 0.26]];
+  stack.forEach(([c, w], i) => {
+    const b = new THREE.Mesh(box(w, 0.045, 0.22), new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }));
+    b.position.set(31.25, 0.8 + i * 0.047, -6.95);
+    b.rotation.y = (i - 1) * 0.12;
+    g.add(b);
+  });
+  const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.09, 16), new THREE.MeshStandardMaterial({ color: '#f2efe9', roughness: 0.3 }));
+  mug.position.set(30.85, 0.82, -9.0);
+  g.add(mug);
+  // notebook: dobradiça em x = 31.07, tela inclinada 15° para trás, voltada para -x
+  const laptop = new THREE.Group();
+  const base = new THREE.Mesh(box(0.235, 0.014, 0.34), new THREE.MeshStandardMaterial({ color: '#8f9399', roughness: 0.35, metalness: 0.7 }));
+  base.position.set(-0.115, 0.007, 0);
+  laptop.add(base);
+  const lid = new THREE.Group();
+  const lidBack = new THREE.Mesh(box(0.008, 0.225, 0.34), base.material);
+  lidBack.position.set(0.006, 0.112, 0);
+  lid.add(lidBack);
+  const screenCanvas = T.canvas(1024, 640);
+  const sctx = screenCanvas.getContext('2d');
+  sctx.fillStyle = '#0b1622';
+  sctx.fillRect(0, 0, 1024, 640);
+  const screenTex = T.toTexture(screenCanvas);
+  const screenMat = new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false });
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.318, 0.2), screenMat);
+  screen.rotation.y = -Math.PI / 2;
+  screen.position.set(0.0, 0.112, 0);
+  lid.add(screen);
+  lid.rotation.z = -0.26;
+  laptop.add(lid);
+  laptop.position.set(31.07, 0.776, -8);
+  g.add(laptop);
+  const screenGlow = new THREE.PointLight('#9ec8ff', 1.2, 2.5, 2);
+  screenGlow.position.set(30.85, 0.95, -8);
+  scene.add(screenGlow);
+  // cadeira afastada e tapete
+  const chair = new THREE.Group();
+  const cs = new THREE.Mesh(box(0.55, 0.08, 0.55), M.fabricDark);
+  cs.position.y = 0.46;
+  const cb = new THREE.Mesh(box(0.08, 0.55, 0.55), M.fabricDark);
+  cb.position.set(-0.26, 0.76, 0);
+  chair.add(cs, cb);
+  chair.position.set(30.3, 0, -9.65);
+  chair.rotation.y = 0.6;
+  g.add(chair);
+  const prug = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 2.4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: T.toTexture(T.persian()), roughness: 1 }));
+  prug.position.set(30.4, 0.012, -8);
+  g.add(prug);
+  plant(26, -13.2, 0.9);
+  const art3 = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.6), new THREE.MeshStandardMaterial({ map: T.toTexture(T.painting(23, ['#1c1c1c', '#cbbfa9', '#5f7487'])), roughness: 0.9 }));
+  art3.position.set(28.4, 1.8, -13.98);
+  g.add(art3);
+
+  // ======== paisagens atrás das janelas ========
+  const placeholder = T.canvas(256, 128);
+  const pctx = placeholder.getContext('2d');
+  const pg = pctx.createLinearGradient(0, 0, 0, 128);
+  pg.addColorStop(0, '#0a2340');
+  pg.addColorStop(1, '#3f86ad');
+  pctx.fillStyle = pg;
+  pctx.fillRect(0, 0, 256, 128);
+  const phTex = T.toTexture(placeholder);
+  const backMat = new THREE.MeshBasicMaterial({ map: phTex });
+  const lakeMat = new THREE.MeshBasicMaterial({ map: phTex });
+  const studyMat = new THREE.MeshBasicMaterial({ map: phTex });
+  const bdBack = new THREE.Mesh(new THREE.PlaneGeometry(90, 45), backMat);
+  bdBack.position.set(0, 9, -42);
+  scene.add(bdBack);
+  const bdFront = new THREE.Mesh(new THREE.PlaneGeometry(80, 40), lakeMat);
+  bdFront.rotation.y = Math.PI;
+  bdFront.position.set(16, 6, 24);
+  scene.add(bdFront);
+  const bdStudy = new THREE.Mesh(new THREE.PlaneGeometry(40, 20), studyMat);
+  bdStudy.rotation.y = -Math.PI / 2;
+  bdStudy.position.set(52, 4.5, -8);
+  scene.add(bdStudy);
+
+  // ======== luzes ========
+  scene.add(new THREE.HemisphereLight('#ffe2c4', '#3a2a1e', 0.32));
+  const lights = [
+    ['#ffbe7e', 42, [0.3, 5.6, -9.5], 22],
+    ['#ff8a3a', 12, [0, 1.3, -14.2], 9],
+    ['#ffc98c', 14, [13, 2.9, -4.2], 9],
+    ['#ffd2a0', 12, [18.5, 2.5, -10.4], 8],
+    ['#ffc78a', 10, [17, 3.6, -7], 14],
+    ['#ffb870', 5, [31.3, 1.25, -9.0], 5],
+    ['#ffcd96', 7, [28.6, 3.0, -7], 9],
+  ];
+  const lightRefs = lights.map(([c, i, p, d]) => {
+    const L = new THREE.PointLight(c, i, d, 1.7);
+    L.position.set(...p);
+    scene.add(L);
+    return L;
+  });
+  const fireLight = lightRefs[1];
+
+  scene.updateMatrixWorld(true);
+
+  function setBackdrops({ mountain, lake }) {
+    if (mountain) {
+      backMat.map = mountain;
+      studyMat.map = mountain;
+      backMat.needsUpdate = studyMat.needsUpdate = true;
+    }
+    if (lake) {
+      lakeMat.map = lake;
+      lakeMat.needsUpdate = true;
+    }
+  }
+
+  function setScreen(img, title = 'LUME') {
+    const W = 1024, H = 640;
+    sctx.fillStyle = '#0b1622';
+    sctx.fillRect(0, 0, W, H);
+    if (img) {
+      const s = Math.max(W / img.width, H / img.height);
+      const iw = img.width * s, ih = img.height * s;
+      sctx.drawImage(img, (W - iw) / 2, (H - ih) / 2, iw, ih);
+    }
+    const lg = sctx.createLinearGradient(0, 0, W * 0.6, 0);
+    lg.addColorStop(0, 'rgba(6,16,26,0.75)');
+    lg.addColorStop(1, 'rgba(6,16,26,0)');
+    sctx.fillStyle = lg;
+    sctx.fillRect(0, 0, W, H);
+    sctx.fillStyle = '#eaf4f4';
+    sctx.font = '900 30px Archivo, sans-serif';
+    if ('fontStretch' in sctx) sctx.fontStretch = 'expanded';
+    sctx.fillText('CASA', 56, 150);
+    sctx.font = '900 118px Archivo, sans-serif';
+    sctx.fillText(title, 50, 260);
+    sctx.fillStyle = 'rgba(234,244,244,0.75)';
+    sctx.fillRect(56, 292, 300, 4);
+    sctx.fillStyle = '#e9f1f1';
+    sctx.beginPath();
+    sctx.moveTo(0, H * 0.78);
+    sctx.lineTo(W * 0.42, H);
+    sctx.lineTo(0, H);
+    sctx.fill();
+    screenTex.needsUpdate = true;
+  }
+
+  function update(time) {
+    const f = 1 + Math.sin(time * 8.1) * 0.1 + Math.sin(time * 13.7) * 0.07;
+    fireLight.intensity = 12 * f;
+  }
+
+  const views = {
+    great: { pos: new THREE.Vector3(4.2, 1.6, -1.2), look: new THREE.Vector3(-1.2, 3.4, -15) },
+    kitchen: { pos: new THREE.Vector3(8.2, 1.7, -12.6), look: new THREE.Vector3(18, 1.3, -4.6) },
+    study: { pos: new THREE.Vector3(26.2, 1.55, -3.2), look: new THREE.Vector3(32, 1.25, -8.8) },
+  };
+
+  return { scene, screen, setBackdrops, setScreen, update, views };
+}

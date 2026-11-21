@@ -1,1 +1,58 @@
-# SITE-locao
+# Mirante Arquitetura: Casa Lume
+
+Site de arquitetura com passeio 3D guiado pela rolagem.
+
+1. **Herói:** o nome **MIRANTE** aparece gigante atrás de uma casa à beira de um lago, e o lago reflete tudo.
+2. **Passeio:** ao rolar, a câmera atravessa o lago, entra pela porta e passa pelo grande salão, pela cozinha e pelo estúdio.
+3. **Notebook:** no estúdio, a câmera mergulha na tela do notebook, que vira a página do projeto **Casa Lume**.
+4. **Prancha do projeto:** painéis diagonais com Análise, Ideia-guia, Função espacial, Interiores e Resposta ambiental. Em telas largas eles correm na horizontal; no celular, na vertical.
+5. **Contato:** formulário e rodapé.
+
+Nenhuma imagem é baixada. A casa, o lago, a serra e os interiores são modelados em código com [three.js](https://threejs.org). As fotos da prancha e o desenho isométrico também são gerados no navegador a partir desse mesmo modelo 3D.
+
+## Ver localmente
+
+O site usa módulos ES, então precisa de um servidor (abrir o `index.html` direto do disco não funciona):
+
+```bash
+python3 -m http.server 8000
+# abra http://localhost:8000
+```
+
+## Publicar no GitHub Pages
+
+1. Em **Settings → Pages**, escolha a branch e a pasta `/ (root)`.
+2. O site fica em `https://<usuario>.github.io/<repositorio>/`.
+
+Qualquer hospedagem estática serve (Netlify, Vercel, Cloudflare Pages).
+
+## Estrutura
+
+```
+index.html                  conteúdo e textos
+assets/css/style.css        visual (cores e fontes no topo, em :root)
+assets/js/main.js           carrega a cena, gera as imagens e controla o passeio
+assets/js/ui.js             textos sobre a cena, transição do notebook, formulário
+assets/js/board.js          gráficos e rolagem horizontal da prancha
+assets/js/world/exterior.js casa, lago, serra, floresta e o letreiro gigante
+assets/js/world/interior.js salão, cozinha, estúdio e notebook
+assets/js/world/tour.js     roteiro da câmera (pontos-chave por progresso da rolagem)
+assets/js/world/renders.js  fotos geradas a partir da cena e desenho isométrico
+assets/js/world/textures.js texturas desenhadas em canvas (pedra, madeira, janelas…)
+```
+
+## Personalizar
+
+- **Nome gigante:** `wordmarkText` em `buildExterior()` (`assets/js/world/exterior.js`).
+- **Textos, números e contatos:** direto no `index.html`. Os dados dos gráficos ficam em `assets/js/board.js` (`SUN` e `PROGRAM`).
+- **Cores e fontes:** variáveis no topo de `assets/css/style.css`.
+- **Roteiro da câmera:** a lista de pontos `ext`/`int` em `assets/js/world/tour.js`. Cada ponto tem progresso `p` (0 a 1), posição, alvo e campo de visão.
+- **Formulário:** é demonstrativo e não envia nada. Para receber pedidos, troque o `submit` em `assets/js/ui.js` por um `fetch` para um serviço como Formspree ou para o seu backend.
+
+Os números do projeto (áreas, altitude, insolação etc.) são de exemplo.
+
+## Desempenho
+
+- No celular, a cena usa menos árvores, reflexo em resolução menor e limita a densidade de pixels.
+- Quando a página do projeto cobre a tela, o 3D para de renderizar.
+- Sem WebGL, aparece um herói estático e a prancha continua funcionando.
