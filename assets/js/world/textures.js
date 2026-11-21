@@ -188,55 +188,122 @@ export function windowGlow({ w = 512, h = 512, cols = 4, floors = 2, seed = 1, d
   const c = canvas(w, h);
   const ctx = c.getContext('2d');
   const r = rng(seed);
-  const g = ctx.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, '#d9822e');
-  g.addColorStop(0.5, '#f5a443');
-  g.addColorStop(1, '#ffc56a');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
-  // poças de luz
-  for (let i = 0; i < 5; i++) {
-    const x = r() * w, y = h * (0.2 + r() * 0.7);
-    const rg = ctx.createRadialGradient(x, y, 0, x, y, w * 0.35);
-    rg.addColorStop(0, 'rgba(255,226,160,0.8)');
-    rg.addColorStop(1, 'rgba(255,214,140,0)');
-    ctx.fillStyle = rg;
-    ctx.fillRect(0, 0, w, h);
-  }
   const floorY = (k) => h - (h / floors) * k;
-  // parede de fundo com estantes e móveis em silhueta
+  ctx.fillStyle = '#c98236';
+  ctx.fillRect(0, 0, w, h);
   for (let f = 0; f < floors; f++) {
     const y1 = floorY(f);
-    const y0 = floorY(f + 1);
+    const y0 = f === floors - 1 ? 0 : floorY(f + 1);
     const fh = y1 - y0;
-    if (shelves && r() > 0.3) {
-      const sx = w * (0.1 + r() * 0.4);
-      const sw = w * (0.2 + r() * 0.25);
-      ctx.fillStyle = 'rgba(120,70,30,0.35)';
-      ctx.fillRect(sx, y0 + fh * 0.25, sw, fh * 0.6);
-      ctx.fillStyle = 'rgba(70,40,15,0.55)';
-      for (let k = 0; k < 4; k++) ctx.fillRect(sx, y0 + fh * (0.3 + k * 0.15), sw, 3);
+    const ref = Math.min(fh, h / floors);
+    // parede do fundo: mais escura junto ao forro, clara no meio, piso refletindo
+    const wg = ctx.createLinearGradient(0, y0, 0, y1);
+    wg.addColorStop(0, '#8a4a1b');
+    wg.addColorStop(0.16, '#cf8236');
+    wg.addColorStop(0.55, '#ffbf66');
+    wg.addColorStop(0.86, '#f3a752');
+    wg.addColorStop(1, '#b8702f');
+    ctx.fillStyle = wg;
+    ctx.fillRect(0, y0, w, fh);
+    // forro de madeira com ripas
+    const ch = ref * 0.08;
+    const cy = y1 - ref * 0.92;
+    ctx.fillStyle = '#6e3a15';
+    ctx.fillRect(0, Math.max(y0, cy - ch), w, ch);
+    ctx.fillStyle = 'rgba(255,190,120,0.22)';
+    for (let x = 0; x < w; x += Math.max(6, w / 90)) ctx.fillRect(x, Math.max(y0, cy - ch), 2, ch);
+    // luz rasante das embutidas na parede (vieiras)
+    const nL = 3 + Math.floor(r() * 3);
+    for (let k = 0; k < nL; k++) {
+      const lx = w * ((k + 0.5) / nL) + (r() - 0.5) * w * 0.05;
+      const g2 = ctx.createRadialGradient(lx, cy + ref * 0.05, 0, lx, cy + ref * 0.3, ref * 0.5);
+      g2.addColorStop(0, 'rgba(255,244,214,0.75)');
+      g2.addColorStop(1, 'rgba(255,220,160,0)');
+      ctx.fillStyle = g2;
+      ctx.fillRect(lx - ref * 0.5, cy, ref, ref * 0.8);
+      ctx.fillStyle = 'rgba(255,255,245,0.95)';
+      ctx.fillRect(lx - 3, cy + 1, 6, 3);
     }
-    // sofá / mesa
-    ctx.fillStyle = 'rgba(80,45,20,0.6)';
-    const fx = w * r() * 0.6;
-    ctx.fillRect(fx, y1 - fh * 0.2, w * (0.2 + r() * 0.2), fh * 0.14);
+    // quadro na parede
+    if (r() > 0.35) {
+      const aw = w * (0.1 + r() * 0.08), ah = ref * (0.22 + r() * 0.1);
+      const ax = w * (0.1 + r() * 0.7), ay = y1 - ref * 0.68;
+      ctx.fillStyle = 'rgba(40,24,12,0.85)';
+      ctx.fillRect(ax, ay, aw, ah);
+      ctx.fillStyle = 'rgba(236,222,196,0.85)';
+      ctx.fillRect(ax + 4, ay + 4, aw - 8, ah - 8);
+      ctx.fillStyle = 'rgba(150,60,30,0.7)';
+      ctx.beginPath();
+      ctx.ellipse(ax + aw * 0.45, ay + ah * 0.5, aw * 0.25, ah * 0.28, r(), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // estante com livros
+    if (shelves && r() > 0.25) {
+      const sx = w * (0.05 + r() * 0.5), sw = w * (0.18 + r() * 0.2);
+      const sy = y1 - ref * 0.78, sh = ref * 0.66;
+      ctx.fillStyle = 'rgba(70,38,16,0.9)';
+      ctx.fillRect(sx, sy, sw, sh);
+      const rows = 4;
+      for (let k = 0; k < rows; k++) {
+        const by = sy + (sh / rows) * k + 4;
+        let bx = sx + 4;
+        while (bx < sx + sw - 8) {
+          const bw = 3 + r() * 6;
+          const bh = (sh / rows) * (0.55 + r() * 0.3);
+          ctx.fillStyle = ['#8c3b25', '#2f4858', '#d6c7a6', '#5b6b4a', '#a8763c', '#1d1f22'][Math.floor(r() * 6)];
+          ctx.fillRect(bx, by + (sh / rows - 6 - bh), bw, bh);
+          bx += bw + 1;
+        }
+        ctx.fillStyle = 'rgba(40,20,8,0.95)';
+        ctx.fillRect(sx, sy + (sh / rows) * (k + 1) - 3, sw, 3);
+      }
+    }
+    // piso de madeira com reflexo
+    const fg = ctx.createLinearGradient(0, y1 - ref * 0.12, 0, y1);
+    fg.addColorStop(0, '#9a5a26');
+    fg.addColorStop(1, '#6a3a16');
+    ctx.fillStyle = fg;
+    ctx.fillRect(0, y1 - ref * 0.12, w, ref * 0.12);
+    // móveis em silhueta: sofá, mesa, planta, luminária de piso
+    const sofaX = w * r() * 0.55, sofaW = w * (0.26 + r() * 0.12);
+    ctx.fillStyle = 'rgba(58,32,14,0.92)';
+    ctx.beginPath();
+    ctx.roundRect(sofaX, y1 - ref * 0.25, sofaW, ref * 0.16, 8);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(232,214,186,0.55)';
+    ctx.beginPath();
+    ctx.roundRect(sofaX + 6, y1 - ref * 0.21, sofaW - 12, ref * 0.05, 5);
+    ctx.fill();
+    const tx = (sofaX + sofaW + w * 0.06 + r() * w * 0.2) % (w * 0.85);
+    ctx.fillStyle = 'rgba(48,26,10,0.9)';
+    ctx.fillRect(tx, y1 - ref * 0.22, w * 0.14, ref * 0.025);
+    ctx.fillRect(tx + 4, y1 - ref * 0.2, 4, ref * 0.12);
+    ctx.fillRect(tx + w * 0.14 - 8, y1 - ref * 0.2, 4, ref * 0.12);
+    const px = w * (0.05 + r() * 0.9);
+    ctx.fillStyle = 'rgba(26,40,22,0.92)';
+    for (let k = 0; k < 7; k++) {
+      ctx.beginPath();
+      ctx.ellipse(px + (r() - 0.5) * w * 0.05, y1 - ref * (0.2 + r() * 0.28), w * 0.022, ref * 0.06, r() * 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(30,20,12,0.9)';
+    ctx.fillRect(px - w * 0.015, y1 - ref * 0.16, w * 0.03, ref * 0.12);
     // pendentes
     for (let k = 0; k < 2; k++) {
       const lx = w * (0.15 + r() * 0.7);
-      const ly = y0 + fh * (0.18 + r() * 0.2);
-      ctx.strokeStyle = 'rgba(40,25,10,0.5)';
-      ctx.lineWidth = 1;
+      const ly = cy + ref * (0.12 + r() * 0.16);
+      ctx.strokeStyle = 'rgba(40,25,10,0.6)';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(lx, y0);
+      ctx.moveTo(lx, cy);
       ctx.lineTo(lx, ly);
       ctx.stroke();
-      const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, w * 0.06);
-      lg.addColorStop(0, 'rgba(255,255,240,1)');
-      lg.addColorStop(0.3, 'rgba(255,240,200,0.8)');
+      const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, w * 0.07);
+      lg.addColorStop(0, 'rgba(255,255,244,1)');
+      lg.addColorStop(0.18, 'rgba(255,240,200,0.9)');
       lg.addColorStop(1, 'rgba(255,220,160,0)');
       ctx.fillStyle = lg;
-      ctx.fillRect(lx - w * 0.06, ly - w * 0.06, w * 0.12, w * 0.12);
+      ctx.fillRect(lx - w * 0.07, ly - w * 0.07, w * 0.14, w * 0.14);
     }
     // laje entre pavimentos
     if (f > 0) {
@@ -246,6 +313,7 @@ export function windowGlow({ w = 512, h = 512, cols = 4, floors = 2, seed = 1, d
       ctx.fillRect(0, y1 + 6, w, 2);
     }
   }
+  speckle(ctx, w, h, r, Math.round((w * h) / 60), 0.05);
   // reflexo frio do céu na parte alta do vidro
   const sg = ctx.createLinearGradient(0, 0, w * 0.3, h * 0.6);
   sg.addColorStop(0, `rgba(120,170,210,${sky})`);

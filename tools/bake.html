@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mirante · gerar imagens</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
+<style>
+  body { margin: 0; padding: 24px; background: #06121d; color: #f2f7f7; font: 14px/1.5 system-ui, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  p { margin: 0 0 16px; max-width: 70ch; opacity: 0.8; }
+  pre { background: #0c2233; padding: 12px; white-space: pre-wrap; }
+  #out { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-top: 16px; }
+  #out a { color: inherit; text-decoration: none; display: grid; gap: 6px; font-size: 12px; }
+  #out img { width: 100%; height: 180px; object-fit: cover; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.min.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.184.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module" src="bake.js"></script>
+</head>
+<body>
+<h1>Gerar imagens pré-renderizadas</h1>
+<p>Esta página renderiza as fotos do projeto a partir do modelo 3D em alta qualidade. Pode levar alguns minutos. Depois, clique em cada imagem para baixar e salve em <code>assets/renders/</code> com o mesmo nome.</p>
+<pre id="log"></pre>
+<div id="out"></div>
+</body>
+</html>

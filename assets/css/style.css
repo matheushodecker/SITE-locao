@@ -275,7 +275,7 @@ h2, h3 { text-wrap: balance; }
 .lume__timeline li { display: grid; grid-template-columns: 52px 1fr; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line-light); }
 .lume__timeline span { color: var(--snow); font-variant-numeric: tabular-nums; }
 .lume__stats { position: absolute; right: var(--gr); bottom: calc(30px + var(--sb)); display: flex; gap: clamp(18px, 2.6vw, 40px); margin: 0; }
-.lume__stats div { display: grid; gap: 6px; }
+.lume__stats div { display: grid; gap: 6px; text-shadow: 0 1px 16px rgba(4, 12, 20, 0.7); }
 .lume__stats dt { font-size: clamp(20px, 2.4vw, 36px); font-variant-numeric: tabular-nums; text-transform: none; white-space: nowrap; }
 .lume__stats dd { margin: 0; color: rgba(242, 247, 247, 0.72); font-size: 10px; }
 .lume__wedge {
@@ -341,8 +341,7 @@ svg { display: block; width: 100%; height: auto; }
 .materials small { font-size: 9.5px; opacity: 0.65; letter-spacing: 0.05em; }
 
 .shot { position: relative; overflow: hidden; background: linear-gradient(150deg, #173246, #0a1824); }
-.shot img { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.8s ease; }
-.shot img[src] { opacity: 1; }
+.shot img { width: 100%; height: 100%; object-fit: cover; }
 .shot figcaption { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; padding: 26px 16px 12px; max-width: none; opacity: 1; color: var(--snow); background: linear-gradient(0deg, rgba(5, 14, 22, 0.75), transparent); text-transform: uppercase; }
 .shot figcaption strong { font-family: var(--display); font-stretch: 112%; font-weight: 800; font-size: 13px; letter-spacing: 0.02em; margin-right: 8px; }
 

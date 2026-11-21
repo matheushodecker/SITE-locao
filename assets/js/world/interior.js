@@ -1,10 +1,12 @@
 // Interiores: grande salão (pé-direito duplo), cozinha/jantar e estúdio com o notebook.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { rng } from './noise.js';
 import * as T from './textures.js';
 
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+const rbox = (w, h, d, r = 0.04) => new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
 
 function worldUV(geo, sx, sy) {
   const uv = geo.attributes.uv;
@@ -99,11 +101,11 @@ export function buildInterior(renderer) {
 
   const plankTex = T.toTexture(T.planks(5), { repeat: [1, 1] });
   const slatTex = T.toTexture(T.slats(9), { repeat: [1, 1] });
-  const stoneTex = T.toTexture(T.stone(8, ['#b3a690', '#a39682', '#c2b59e', '#958872', '#ad9f87', '#8b7f6b']), { repeat: [1 / 3, 1 / 3] });
+  const stoneTex = T.toTexture(T.stone(8, ['#b3a690', '#a39682', '#c2b59e', '#958872', '#ad9f87', '#8b7f6b']), { repeat: [1 / 1.6, 1 / 1.6] });
   const M = {
     plaster: new THREE.MeshStandardMaterial({ color: '#d8cbb6', roughness: 0.95 }),
     plasterWarm: new THREE.MeshStandardMaterial({ color: '#d9c7ab', roughness: 0.95 }),
-    floor: new THREE.MeshStandardMaterial({ map: plankTex, roughness: 0.42, color: '#e6cfb2' }),
+    floor: new THREE.MeshStandardMaterial({ map: plankTex, roughness: 0.4, color: '#d2bea4' }),
     slats: new THREE.MeshStandardMaterial({ map: slatTex, roughness: 0.75, side: THREE.DoubleSide }),
     stone: new THREE.MeshStandardMaterial({ map: stoneTex, bumpMap: stoneTex, bumpScale: 1.2, roughness: 0.9 }),
     steel: new THREE.MeshStandardMaterial({ color: '#16181b', roughness: 0.45, metalness: 0.6 }),
@@ -191,7 +193,7 @@ export function buildInterior(renderer) {
   const mezz = new THREE.Mesh(box(3.2, 0.3, 4), M.oak);
   mezz.position.set(-5.4, 4.0, -14);
   g.add(mezz);
-  const mezzGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 4), M.glass);
+  const mezzGlass = new THREE.Mesh(new THREE.PlaneGeometry(4, 1.1), M.glass);
   mezzGlass.rotation.y = Math.PI / 2;
   mezzGlass.position.set(-3.8, 4.7, -14);
   g.add(mezzGlass);
@@ -204,28 +206,36 @@ export function buildInterior(renderer) {
   rugM.position.set(0.3, 0.012, -11.2);
   g.add(rugM);
   const sofa = new THREE.Group();
-  const sSeat = new THREE.Mesh(box(4.6, 0.42, 1.05), M.fabric);
-  sSeat.position.set(0, 0.21, 0);
-  const sBack = new THREE.Mesh(box(4.6, 0.85, 0.26), M.fabric);
-  sBack.position.set(0, 0.42, 0.42);
-  const sArm = new THREE.Mesh(box(1.05, 0.42, 2.6), M.fabric);
+  const sSeat = new THREE.Mesh(rbox(4.6, 0.28, 1.05, 0.06), M.fabric);
+  sSeat.position.set(0, 0.17, 0);
+  for (let k = 0; k < 3; k++) {
+    const sc = new THREE.Mesh(rbox(1.5, 0.18, 0.92, 0.08), M.fabric);
+    sc.position.set(-1.53 + k * 1.53, 0.38, -0.05);
+    sofa.add(sc);
+  }
+  const sBack = new THREE.Mesh(rbox(4.6, 0.82, 0.3, 0.1), M.fabric);
+  sBack.position.set(0, 0.45, 0.4);
+  const sArm = new THREE.Mesh(rbox(1.05, 0.42, 2.6, 0.08), M.fabric);
   sArm.position.set(-2.82, 0.21, -0.78);
-  const sArmB = new THREE.Mesh(box(0.26, 0.85, 2.6), M.fabric);
-  sArmB.position.set(-3.22, 0.42, -0.78);
-  const cush = new THREE.Mesh(box(0.5, 0.42, 0.14), M.fabricDark);
-  cush.position.set(1.6, 0.62, 0.22);
+  const sArmB = new THREE.Mesh(rbox(0.3, 0.82, 2.6, 0.1), M.fabric);
+  sArmB.position.set(-3.22, 0.45, -0.78);
+  const cush = new THREE.Mesh(rbox(0.5, 0.45, 0.16, 0.07), M.fabricDark);
+  cush.position.set(1.6, 0.66, 0.2);
   cush.rotation.z = 0.2;
-  sofa.add(sSeat, sBack, sArm, sArmB, cush);
+  const cush2 = new THREE.Mesh(rbox(0.46, 0.42, 0.15, 0.07), new THREE.MeshStandardMaterial({ color: '#9a6a48', roughness: 1 }));
+  cush2.position.set(-1.9, 0.64, 0.2);
+  cush2.rotation.z = -0.15;
+  sofa.add(sSeat, sBack, sArm, sArmB, cush, cush2);
   sofa.position.set(0.6, 0, -9.3);
   g.add(sofa);
-  const ct = new THREE.Mesh(box(1.8, 0.36, 0.95), M.walnut);
+  const ct = new THREE.Mesh(rbox(1.8, 0.36, 0.95, 0.03), M.walnut);
   ct.position.set(0.5, 0.18, -11.6);
   g.add(ct);
   for (const x of [-2.6, 3.6]) {
     const ch = new THREE.Group();
-    const seat = new THREE.Mesh(box(0.95, 0.4, 0.95), M.fabricDark);
+    const seat = new THREE.Mesh(rbox(0.95, 0.4, 0.95, 0.09), M.fabricDark);
     seat.position.y = 0.2;
-    const back = new THREE.Mesh(box(0.95, 0.75, 0.2), M.fabricDark);
+    const back = new THREE.Mesh(rbox(0.95, 0.75, 0.22, 0.09), M.fabricDark);
     back.position.set(0, 0.45, 0.4);
     ch.add(seat, back);
     ch.position.set(x, 0, -13.2);
@@ -321,10 +331,10 @@ export function buildInterior(renderer) {
     g.add(sh);
   }
   // ilha
-  const island = new THREE.Mesh(box(6, 0.9, 1.3), M.walnut);
+  const island = new THREE.Mesh(rbox(6, 0.9, 1.3, 0.02), M.walnut);
   island.position.set(18.5, 0.45, -10.4);
   g.add(island);
-  const itop = new THREE.Mesh(box(6.1, 0.07, 1.4), M.quartz);
+  const itop = new THREE.Mesh(rbox(6.1, 0.07, 1.4, 0.015), M.quartz);
   itop.position.set(18.5, 0.93, -10.4);
   g.add(itop);
   for (let k = 0; k < 4; k++) {
@@ -339,7 +349,7 @@ export function buildInterior(renderer) {
   barBody.position.set(18.5, 2.8, -10.4);
   g.add(barBody);
   // mesa de jantar
-  const table = new THREE.Mesh(box(5.6, 0.08, 1.15), M.walnut);
+  const table = new THREE.Mesh(rbox(5.6, 0.08, 1.15, 0.02), M.walnut);
   table.position.set(13, 0.76, -4.2);
   g.add(table);
   for (const x of [10.6, 15.4]) {
@@ -350,9 +360,9 @@ export function buildInterior(renderer) {
   for (let k = 0; k < 5; k++) {
     for (const s of [-1, 1]) {
       const chair = new THREE.Group();
-      const seat = new THREE.Mesh(box(0.48, 0.06, 0.46), M.oak);
+      const seat = new THREE.Mesh(rbox(0.48, 0.06, 0.46, 0.02), M.oak);
       seat.position.y = 0.46;
-      const back = new THREE.Mesh(box(0.48, 0.5, 0.05), M.oak);
+      const back = new THREE.Mesh(rbox(0.48, 0.5, 0.05, 0.02), M.oak);
       back.position.set(0, 0.72, 0.22 * s);
       chair.add(seat, back);
       chair.position.set(11 + k * 1.0, 0, -4.2 + s * 0.85);
@@ -402,7 +412,7 @@ export function buildInterior(renderer) {
     books(g, z0 + 0.1, z1 - 0.1, 32.45, 0.32, 6, 0.5, 'x-', r);
   }
   // mesa, luminária, livros, notebook
-  const desk = new THREE.Mesh(box(1.2, 0.05, 2.4), M.walnut);
+  const desk = new THREE.Mesh(rbox(1.2, 0.05, 2.4, 0.015), M.walnut);
   desk.position.set(31.15, 0.75, -8);
   g.add(desk);
   for (const z of [-9.1, -6.9]) {
@@ -455,9 +465,9 @@ export function buildInterior(renderer) {
   scene.add(screenGlow);
   // cadeira afastada e tapete
   const chair = new THREE.Group();
-  const cs = new THREE.Mesh(box(0.55, 0.08, 0.55), M.fabricDark);
+  const cs = new THREE.Mesh(rbox(0.55, 0.1, 0.55, 0.04), M.fabricDark);
   cs.position.y = 0.46;
-  const cb = new THREE.Mesh(box(0.08, 0.55, 0.55), M.fabricDark);
+  const cb = new THREE.Mesh(rbox(0.1, 0.55, 0.55, 0.04), M.fabricDark);
   cb.position.set(-0.26, 0.76, 0);
   chair.add(cs, cb);
   chair.position.set(30.3, 0, -9.65);
@@ -513,6 +523,27 @@ export function buildInterior(renderer) {
     return L;
   });
   const fireLight = lightRefs[1];
+
+  // Sombras: usadas só nas imagens pré-renderizadas.
+  function enableShadows() {
+    [0, 2, 3, 5, 6].forEach((i) => {
+      const L = lightRefs[i];
+      L.castShadow = true;
+      L.shadow.mapSize.set(2048, 2048);
+      L.shadow.bias = -0.0015;
+      L.shadow.normalBias = 0.02;
+      L.shadow.radius = 6;
+      L.shadow.camera.near = 0.1;
+      L.shadow.camera.far = 30;
+    });
+    scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      const lit = m && m.isMeshStandardMaterial;
+      o.castShadow = !!lit && !m.transparent;
+      o.receiveShadow = !!lit;
+    });
+  }
 
   scene.updateMatrixWorld(true);
 
@@ -570,5 +601,5 @@ export function buildInterior(renderer) {
     study: { pos: new THREE.Vector3(26.2, 1.55, -3.2), look: new THREE.Vector3(32, 1.25, -8.8) },
   };
 
-  return { scene, screen, setBackdrops, setScreen, update, views };
+  return { scene, screen, setBackdrops, setScreen, update, views, enableShadows };
 }

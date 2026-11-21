@@ -383,10 +383,10 @@ function buildRocksAndShrubs() {
   }
   const rockMesh = new THREE.InstancedMesh(
     rockGeometry(5),
-    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.88 }),
+    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.82 }),
     rocks.length
   );
-  scatter(rockMesh, rocks, (c) => c.setHSL(0.08 + r() * 0.05, 0.06 + r() * 0.08, 0.28 + r() * 0.22));
+  scatter(rockMesh, rocks, (c) => c.setHSL(0.07 + r() * 0.05, 0.07 + r() * 0.08, 0.15 + r() * 0.13));
   g.add(rockMesh);
 
   const shrubs = [];
@@ -521,7 +521,7 @@ function buildHouse(mats) {
       s.closePath();
       const gg = bboxUV(new THREE.ShapeGeometry(s));
       const H = topAt(0);
-      const tex = T.windowGlow({ w: 1024, h: Math.round(1024 * (H / (cw * 2))), cols: v.front === 'glass' ? 5 : 3, floors: 2, seed: v.seed, door: v.balcony });
+      const tex = T.windowGlow({ w: 2048, h: Math.round(2048 * (H / (cw * 2))), cols: v.front === 'glass' ? 5 : 3, floors: 2, seed: v.seed, door: v.balcony });
       const glass = new THREE.Mesh(gg, glowMaterial(tex, v.balcony ? 1.05 : 0.95));
       glass.position.z = zf;
       g.add(glass);
@@ -678,7 +678,7 @@ function buildWordmark(text, font) {
 }
 
 // ---------- montagem ----------
-export function buildExterior({ quality = 'high', wordmarkText = 'MIRANTE', font = 'Archivo, sans-serif' } = {}) {
+export function buildExterior({ renderer = null, quality = 'high', wordmarkText = 'MIRANTE', font = 'Archivo, sans-serif' } = {}) {
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x5d9fc4, 0.0011);
 
@@ -701,6 +701,15 @@ export function buildExterior({ quality = 'high', wordmarkText = 'MIRANTE', font
 
   const sky = buildSky();
   scene.add(sky);
+  // luz ambiente do próprio céu (reflexos suaves no telhado metálico, na pedra e no vidro)
+  if (renderer) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const skyOnly = new THREE.Scene();
+    skyOnly.add(sky.children[0].clone());
+    scene.environment = pmrem.fromScene(skyOnly, 0, 0.5, 3200).texture;
+    scene.environmentIntensity = 0.55;
+    pmrem.dispose();
+  }
   scene.add(buildMountains());
   const terrain = buildTerrain();
   scene.add(terrain);
@@ -716,7 +725,7 @@ export function buildExterior({ quality = 'high', wordmarkText = 'MIRANTE', font
   scene.add(wordmark);
 
   // luz
-  const hemi = new THREE.HemisphereLight('#9cc9ea', '#1b2a2e', 1.25);
+  const hemi = new THREE.HemisphereLight('#9cc9ea', '#1b2a2e', renderer ? 0.85 : 1.25);
   scene.add(hemi);
   const moon = new THREE.DirectionalLight('#cfe2ff', 1.5);
   moon.position.set(-300, 260, -420);
@@ -728,11 +737,12 @@ export function buildExterior({ quality = 'high', wordmarkText = 'MIRANTE', font
     [24, 2.6, 6.5, 35],
     [-23.6, 2.6, 6.5, 35],
   ];
-  for (const [x, y, z, i] of warm) {
+  const warmLights = warm.map(([x, y, z, i]) => {
     const L = new THREE.PointLight('#ffb466', i, 26, 1.6);
     L.position.set(x, FLOOR + y, z);
     scene.add(L);
-  }
+    return L;
+  });
   const poolLight = new THREE.PointLight('#57e0ff', 25, 12, 1.6);
   poolLight.position.set(-4, FLOOR + 1.4, 9.5);
   scene.add(poolLight);
@@ -761,5 +771,29 @@ export function buildExterior({ quality = 'high', wordmarkText = 'MIRANTE', font
     fireLight.intensity = 18 * f;
   }
 
-  return { scene, lake, wordmark, fitWordmark, update, door, isoMeshes, house, terrace };
+  function setReflectionSize(w, h) {
+    lake.getRenderTarget().setSize(Math.max(64, Math.round(w)), Math.max(64, Math.round(h)));
+  }
+
+  // Sombras: usadas só nas imagens pré-renderizadas (custam caro em tempo real).
+  function enableShadows() {
+    for (const L of [...warmLights, poolLight, fireLight]) {
+      L.castShadow = true;
+      L.shadow.mapSize.set(1024, 1024);
+      L.shadow.bias = -0.002;
+      L.shadow.normalBias = 0.03;
+      L.shadow.radius = 4;
+      L.shadow.camera.near = 0.3;
+      L.shadow.camera.far = 30;
+    }
+    scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      const lit = m && (m.isMeshStandardMaterial || m.isMeshLambertMaterial);
+      o.castShadow = !!lit && !m.transparent && o !== lake;
+      o.receiveShadow = !!lit;
+    });
+  }
+
+  return { scene, lake, wordmark, fitWordmark, update, door, isoMeshes, house, terrace, setReflectionSize, enableShadows };
 }

@@ -5,6 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { buildExterior } from './world/exterior.js';
 import { buildInterior } from './world/interior.js';
 import { createTour, CHAPTERS, SWITCH } from './world/tour.js';
@@ -29,6 +30,15 @@ function progress(p) {
   loaderPct.textContent = String(Math.round(shownPct)).padStart(2, '0');
 }
 const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+function loadImage(src, timeout = 15000) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const t = setTimeout(() => resolve(null), timeout);
+    img.onload = () => { clearTimeout(t); resolve(img); };
+    img.onerror = () => { clearTimeout(t); resolve(null); };
+    img.src = src;
+  });
+}
 
 const board = initBoard();
 const ui = initUI({ board });
@@ -55,9 +65,10 @@ async function start() {
   await frame();
 
   const canvas = $('#scene');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
-  const maxPR = isSmall ? 1.5 : 1.75;
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, maxPR));
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  // resolução real da tela (até 2×); cai sozinha se o aparelho não acompanhar
+  let PR = Math.min(devicePixelRatio || 1, 2);
+  renderer.setPixelRatio(PR);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   const stage = $('#stage');
@@ -65,7 +76,7 @@ async function start() {
   let { w: W, h: H } = size();
   renderer.setSize(W, H, false);
 
-  const ext = buildExterior({ quality: isSmall ? 'low' : 'high', font: 'Archivo, "Arial Black", sans-serif' });
+  const ext = buildExterior({ renderer, quality: isSmall ? 'low' : 'high', font: 'Archivo, "Arial Black", sans-serif' });
   progress(34);
   await frame();
   const int = buildInterior(renderer);
@@ -74,61 +85,56 @@ async function start() {
   const tour = createTour({ screen: int.screen });
   const camera = new THREE.PerspectiveCamera(36, W / H, 0.1, 4000);
 
-  // ---------- imagens geradas pela cena ----------
+  // ---------- paisagens das janelas (renderizadas a partir da cena externa) ----------
   const stills = createStills(renderer);
   ext.wordmark.visible = false;
-  ext.update(2, camera);
-  const mtCam = SHOTS.backMountain();
-  ext.update(2, mtCam);
-  const mountainTex = stills.toTexture(ext.scene, mtCam, isSmall ? 1024 : 1600, isSmall ? 512 : 800, (c) => ext.update(2, c));
-  const lkCam = SHOTS.backLake();
-  const lakeTex = stills.toTexture(ext.scene, lkCam, isSmall ? 1024 : 1600, isSmall ? 512 : 800, (c) => ext.update(2, c));
-  int.setBackdrops({ mountain: mountainTex, lake: lakeTex });
-  progress(56);
+  const upd = (c) => ext.update(2, c);
+  const bw = isSmall ? 1400 : 2048;
+  int.setBackdrops({
+    mountain: stills.toTexture(ext.scene, SHOTS.backMountain(), bw, bw / 2, upd),
+    lake: stills.toTexture(ext.scene, SHOTS.backLake(), bw, bw / 2, upd),
+  });
+  progress(60);
   await frame();
 
-  const vw = innerWidth, vh = innerHeight;
-  const long = isSmall ? 1100 : 1700;
-  const sc = long / Math.max(vw, vh);
-  const heroW = Math.round(vw * sc), heroH = Math.round(vh * sc);
-  const heroUrl = await stills.still(ext.scene, SHOTS.hero(vw / vh), heroW, heroH, { before: (c) => ext.update(2, c) });
-  ui.setLumeImage(heroUrl);
-  const heroImg = new Image();
-  heroImg.src = heroUrl;
-  await heroImg.decode().catch(() => {});
-  int.setScreen(heroImg);
-  progress(68);
-  await frame();
-
-  const shotSize = isSmall ? [900, 640] : [1400, 990];
-  const aerialUrl = await stills.still(ext.scene, SHOTS.aerial(), shotSize[0], shotSize[1], { before: (c) => ext.update(2, c) });
-  ui.setRender('aerial', aerialUrl);
-  progress(76);
-  await frame();
-  const iv = int.views;
-  for (const [i, key] of ['great', 'kitchen', 'study'].entries()) {
-    const c = new THREE.PerspectiveCamera(56, 1, 0.05, 400);
-    c.position.copy(iv[key].pos);
-    c.lookAt(iv[key].look);
-    const url = await stills.still(int.scene, c, isSmall ? 800 : 1100, isSmall ? 600 : 825);
-    ui.setRender(key, url);
-    progress(78 + i * 5);
-    await frame();
+  // ---------- imagens pré-renderizadas (assets/renders) ----------
+  const heroImg = await loadImage('assets/renders/lume-hero.jpg');
+  if (heroImg) {
+    int.setScreen(heroImg);
+  } else {
+    // sem os arquivos: gera na hora, em qualidade menor
+    const url = await stills.still(ext.scene, SHOTS.hero(16 / 10), 1600, 1000, { before: upd });
+    ui.setLumeImage(url, true);
+    const img = await loadImage(url);
+    if (img) int.setScreen(img);
   }
+  progress(78);
   ui.setIso(isoSVG(ext.isoMeshes));
   ext.wordmark.visible = true;
-  progress(94);
+  progress(90);
+  await frame();
 
   // ---------- pós-processamento ----------
-  const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: isSmall ? 2 : 4 });
+  const rt = new THREE.WebGLRenderTarget(W * PR, H * PR, { type: THREE.HalfFloatType, samples: isSmall ? 2 : 4 });
   const composer = new EffectComposer(renderer, rt);
   const pass = new RenderPass(ext.scene, camera);
   composer.addPass(pass);
+  // oclusão de ambiente nos interiores (só em computadores)
+  let ao = null;
+  if (!isSmall) {
+    ao = new GTAOPass(int.scene, camera, W * PR, H * PR);
+    ao.output = GTAOPass.OUTPUT.Default;
+    ao.blendIntensity = 0.8;
+    ao.updateGtaoMaterial({ radius: 0.8, thickness: 1, distanceExponent: 1.4, scale: 1, samples: 12 });
+    ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 12 });
+    ao.enabled = false;
+    composer.addPass(ao);
+  }
   const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.45, 0.5, 0.9);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   const grade = new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.32 } },
+    uniforms: { tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.3 } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `uniform sampler2D tDiffuse; uniform float time; uniform float vignette; varying vec2 vUv;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + time) * 43758.5453); }
@@ -136,22 +142,52 @@ async function start() {
         vec4 c = texture2D(tDiffuse, vUv);
         vec2 d = vUv - 0.5;
         c.rgb *= 1.0 - vignette * dot(d, d) * 2.2;
-        c.rgb += (hash(vUv * 731.0) - 0.5) * 0.025;
+        c.rgb += (hash(gl_FragCoord.xy * 0.013) - 0.5) * 0.012;
         gl_FragColor = c;
       }`,
   });
   composer.addPass(grade);
+  const reflScale = isSmall ? 0.42 : 0.5;
+  function applySize() {
+    renderer.setPixelRatio(PR);
+    renderer.setSize(W, H, false);
+    composer.setPixelRatio(PR);
+    composer.setSize(W, H);
+    ext.setReflectionSize(W * PR * reflScale, H * PR * reflScale);
+  }
+  applySize();
 
   const resize = () => {
     const s = size();
     if (s.w === W && Math.abs(s.h - H) < 2) return;
     W = s.w;
     H = s.h;
-    renderer.setSize(W, H, false);
-    composer.setSize(W, H);
-    bloom.setSize(W, H);
+    applySize();
   };
   addEventListener('resize', resize);
+
+  // qualidade adaptativa: se os quadros demorarem, desliga a oclusão e depois reduz a resolução
+  const perf = { frames: 0, time: 0, cooldown: 2.5, aoAllowed: !!ao };
+  function watchPerf(dt) {
+    if (perf.cooldown > 0) {
+      perf.cooldown -= dt;
+      return;
+    }
+    perf.frames++;
+    perf.time += dt;
+    if (perf.frames < 45) return;
+    const avg = perf.time / perf.frames;
+    perf.frames = 0;
+    perf.time = 0;
+    if (avg < 0.028) return;
+    if (perf.aoAllowed) {
+      perf.aoAllowed = false;
+    } else if (PR > 1) {
+      PR = Math.max(1, PR - 0.25);
+      applySize();
+    }
+    perf.cooldown = 1.5;
+  }
   progress(100);
 
   // ---------- passeio ----------
@@ -261,10 +297,12 @@ async function start() {
       pass.scene = which === 'ext' ? ext.scene : int.scene;
       lastScene = which;
     }
+    if (ao) ao.enabled = which === 'int' && perf.aoAllowed;
     ui.lumeOverlay(cur, which === 'int' && cur > 0.84 ? screenRect() : null, W, H);
     grade.uniforms.time.value = t % 10;
     if (full && Math.abs(target - cur) < 0.0001) return; // a página do projeto cobre o canvas
     composer.render(dt);
+    watchPerf(dt);
   }
 
 

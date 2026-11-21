@@ -8,7 +8,9 @@ Site de arquitetura com passeio 3D guiado pela rolagem.
 4. **Prancha do projeto:** painéis diagonais com Análise, Ideia-guia, Função espacial, Interiores e Resposta ambiental. Em telas largas eles correm na horizontal; no celular, na vertical.
 5. **Contato:** formulário e rodapé.
 
-Nenhuma imagem é baixada. A casa, o lago, a serra e os interiores são modelados em código com [three.js](https://threejs.org). As fotos da prancha e o desenho isométrico também são gerados no navegador a partir desse mesmo modelo 3D.
+A casa, o lago, a serra e os interiores são modelados em código com [three.js](https://threejs.org). O passeio é renderizado ao vivo, na resolução real da tela (até 2×).
+
+As fotos da página do projeto e da prancha ficam em `assets/renders/`. Elas foram pré-renderizadas a partir do mesmo modelo 3D, com qualidade de render final: supersampling 2×, sombras suaves e oclusão de ambiente.
 
 ## Ver localmente
 
@@ -26,6 +28,16 @@ python3 -m http.server 8000
 
 Qualquer hospedagem estática serve (Netlify, Vercel, Cloudflare Pages).
 
+## Regenerar as imagens pré-renderizadas
+
+Se mudar a casa, os materiais ou as luzes, gere as fotos de novo:
+
+1. Abra `http://localhost:8000/tools/bake.html` com o servidor local ligado.
+2. Espere a geração terminar. Leva alguns minutos.
+3. Clique em cada imagem para baixar e salve em `assets/renders/` com o mesmo nome.
+
+Os enquadramentos estão em `SHOTS`, em `assets/js/world/renders.js`, e os tamanhos estão em `JOBS`, em `tools/bake.js`.
+
 ## Estrutura
 
 ```
@@ -39,6 +51,8 @@ assets/js/world/interior.js salão, cozinha, estúdio e notebook
 assets/js/world/tour.js     roteiro da câmera (pontos-chave por progresso da rolagem)
 assets/js/world/renders.js  fotos geradas a partir da cena e desenho isométrico
 assets/js/world/textures.js texturas desenhadas em canvas (pedra, madeira, janelas…)
+assets/renders/             fotos pré-renderizadas (geradas por tools/bake.html)
+tools/bake.html             gerador das fotos pré-renderizadas
 ```
 
 ## Personalizar
@@ -53,6 +67,7 @@ Os números do projeto (áreas, altitude, insolação etc.) são de exemplo.
 
 ## Desempenho
 
-- No celular, a cena usa menos árvores, reflexo em resolução menor e limita a densidade de pixels.
+- A cena usa a resolução real da tela (até 2×). Se os quadros ficarem lentos, o site desliga a oclusão de ambiente e depois reduz a resolução aos poucos.
+- No celular, a cena usa menos árvores e reflexo em resolução menor.
 - Quando a página do projeto cobre a tela, o 3D para de renderizar.
 - Sem WebGL, aparece um herói estático e a prancha continua funcionando.

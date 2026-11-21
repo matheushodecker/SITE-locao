@@ -139,7 +139,11 @@ export function initUI({ board }) {
     tourProgress,
     lumeOverlay,
     goTo,
-    setLumeImage(url) { if (url) lumeImg.src = url; },
+    setLumeImage(url) {
+      if (!url) return;
+      lumeImg.closest('picture')?.querySelectorAll('source').forEach((el) => el.remove());
+      lumeImg.src = url;
+    },
     setRender(key, url) { if (url) $$(`[data-render="${key}"]`).forEach((img) => (img.src = url)); },
     setIso(svg) { $$('[data-iso]').forEach((el) => (el.innerHTML = svg)); },
   };

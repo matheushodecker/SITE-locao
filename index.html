@@ -99,7 +99,10 @@
       <div class="flash" id="flash" aria-hidden="true"></div>
 
       <section class="lume" id="lume" aria-label="Casa Lume, apresentação do projeto" inert>
-        <img class="lume__img" id="lumeImg" alt="Casa Lume à noite, vista do terraço com a piscina iluminada e a serra ao fundo">
+        <picture>
+          <source media="(orientation: portrait)" srcset="assets/renders/lume-hero-portrait.jpg">
+          <img class="lume__img" id="lumeImg" src="assets/renders/lume-hero.jpg" width="2560" height="1440" decoding="async" alt="Casa Lume à noite, vista do terraço com a piscina iluminada e a serra ao fundo">
+        </picture>
         <div class="lume__shade" aria-hidden="true"></div>
         <nav class="lume__nav" aria-label="Prancha do projeto">
           <span class="lume__brand">MIRANTE</span>
@@ -292,15 +295,15 @@
               <p class="panel__sub">Madeira, pedra e luz baixa</p>
             </header>
             <figure class="shot shot--a">
-              <img data-render="great" alt="Grande salão com lareira de pedra, lustre de anéis e forro de ripas">
+              <img src="assets/renders/great.jpg" width="1800" height="1350" loading="lazy" decoding="async" alt="Grande salão com lareira de pedra, lustre de anéis e forro de ripas">
               <figcaption><strong>Grande salão</strong> 112 m² · forro de freijó</figcaption>
             </figure>
             <figure class="shot shot--b">
-              <img data-render="kitchen" alt="Cozinha com ilha de quartzito, mesa de jantar e pendentes">
+              <img src="assets/renders/kitchen.jpg" width="1800" height="1350" loading="lazy" decoding="async" alt="Cozinha com ilha de quartzito, mesa de jantar e pendentes">
               <figcaption><strong>Cozinha e jantar</strong> 96 m² · ilha de 6 m</figcaption>
             </figure>
             <figure class="shot shot--c">
-              <img data-render="study" alt="Estúdio com estantes, mesa de nogueira e janela para a serra">
+              <img src="assets/renders/study.jpg" width="1800" height="1350" loading="lazy" decoding="async" alt="Estúdio com estantes, mesa de nogueira e janela para a serra">
               <figcaption><strong>Estúdio</strong> 32 m² · janela para a serra</figcaption>
             </figure>
           </div>
@@ -314,7 +317,7 @@
               <p class="panel__sub">Menos energia, mais lago</p>
             </header>
             <figure class="shot shot--aerial">
-              <img data-render="aerial" alt="Vista aérea da Casa Lume com o terraço, a piscina e o lago">
+              <img src="assets/renders/aerial.jpg" width="2000" height="1500" loading="lazy" decoding="async" alt="Vista aérea da Casa Lume com o terraço, a piscina e o lago">
             </figure>
             <figure class="sunpath">
               <svg viewBox="0 0 240 150" role="img" aria-label="Trajetória do sol: no inverno o sol fica mais baixo e entra pela fachada de vidro">
