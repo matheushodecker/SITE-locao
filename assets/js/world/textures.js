@@ -527,3 +527,23 @@ export function pineSprite(seed = 1) {
   ctx.fill();
   return c;
 }
+
+// Leque de luz de arandela na parede (usado com mistura aditiva).
+export function lightWash() {
+  const W = 128, H = 256;
+  const c = canvas(W, H);
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(W / 2, 6, 2, W / 2, 40, H * 0.85);
+  g.addColorStop(0, 'rgba(255,255,255,0.95)');
+  g.addColorStop(0.35, 'rgba(255,255,255,0.35)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - 6, 0);
+  ctx.lineTo(W / 2 + 6, 0);
+  ctx.lineTo(W, H);
+  ctx.lineTo(0, H);
+  ctx.closePath();
+  ctx.fill();
+  return c;
+}

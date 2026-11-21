@@ -2,6 +2,9 @@
 import { clamp, lerp, smoothstep } from './world/noise.js';
 
 const $ = (s, el = document) => el.querySelector(s);
+// O passeio termina antes do fim da seção: os últimos 8% da rolagem seguram a página do projeto na tela.
+export const HOLD = 0.92;
+const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
 export function initUI({ board }) {
@@ -16,7 +19,8 @@ export function initUI({ board }) {
 
   const tourSpan = () => tour.offsetHeight - innerHeight;
   function goTo(p) {
-    const top = tour.offsetTop + tourSpan() * clamp(p, 0, 1);
+    const raw = p >= 1 ? 0.97 : clamp(p, 0, 1) * HOLD;
+    const top = tour.offsetTop + tourSpan() * raw;
     scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
 
@@ -61,7 +65,7 @@ export function initUI({ board }) {
   function onScroll() {
     const end = tour.offsetTop + tour.offsetHeight - innerHeight;
     const y = scrollY;
-    const p = clamp((y - tour.offsetTop) / tourSpan(), 0, 1);
+    const p = clamp((y - tour.offsetTop) / tourSpan() / HOLD, 0, 1);
     header.classList.toggle('is-hidden', p > 0.84 && y < end + innerHeight * 0.9);
     header.classList.toggle('is-solid', y >= end + innerHeight * 0.9);
   }
@@ -98,46 +102,56 @@ export function initUI({ board }) {
     }
   }
 
-  // a página do projeto cresce a partir da tela do notebook
-  let lumeState = '';
-  function lumeOverlay(p, rect, W, H) {
-    const a = smoothstep(0.862, 0.895, p);
-    if (a <= 0 || (!rect && p < 0.99)) {
-      if (lumeState !== 'off') {
-        lume.style.visibility = 'hidden';
-        lume.inert = true;
-        lumeState = 'off';
-      }
-      return;
-    }
-    lume.style.visibility = 'visible';
-    lume.style.opacity = a.toFixed(3);
-    if (p >= 0.997 || !rect) {
-      if (lumeState !== 'full') {
-        lume.style.transform = 'none';
-        lume.style.clipPath = 'none';
-        lume.inert = false;
-        lumeState = 'full';
-      }
-      return;
-    }
-    lumeState = 'grow';
-    lume.inert = true;
-    const k = smoothstep(0.925, 0.993, p);
-    const x0 = lerp(rect[0], 0, k), y0 = lerp(rect[1], 0, k);
-    const x1 = lerp(rect[2], W, k), y1 = lerp(rect[3], H, k);
-    const s = Math.max((x1 - x0) / W, (y1 - y0) / H, 0.001);
-    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-    const lx0 = (x0 - cx) / s + W / 2, lx1 = (x1 - cx) / s + W / 2;
-    const ly0 = (y0 - cy) / s + H / 2, ly1 = (y1 - cy) / s + H / 2;
-    const rad = lerp(6, 0, k) / s;
-    lume.style.transform = `translate3d(${(cx - W / 2).toFixed(2)}px, ${(cy - H / 2).toFixed(2)}px, 0) scale(${s.toFixed(5)})`;
-    lume.style.clipPath = `inset(${ly0.toFixed(1)}px ${(W - lx1).toFixed(1)}px ${(H - ly1).toFixed(1)}px ${lx0.toFixed(1)}px round ${rad.toFixed(1)}px)`;
+  // a página do projeto aparece quando a tela do notebook preenche a janela; os textos entram em seguida
+  let lumeOn = null;
+  let lumeTimer = 0;
+  function lumeOverlay(full) {
+    if (full === lumeOn) return;
+    lumeOn = full;
+    clearTimeout(lumeTimer);
+    lume.style.visibility = full ? 'visible' : 'hidden';
+    lume.inert = !full;
+    if (full) lumeTimer = setTimeout(() => lume.classList.add('is-in'), 60);
+    else lume.classList.remove('is-in');
+  }
+
+  // títulos dos capítulos: palavras sobem de dentro de uma máscara
+  function prepareChapter(c) {
+    if (!c.el) return c;
+    const h = $('h2', c.el);
+    const words = h.textContent.trim().split(/\s+/);
+    h.innerHTML = words.map((w) => `<span class="w"><span>${w}</span></span>`).join(' ');
+    c.words = [...h.querySelectorAll('.w > span')];
+    c.rest = [...c.el.querySelectorAll('p')];
+    c.state = -1;
+    return c;
+  }
+
+  function chapterProgress(c, p) {
+    if (!c.el) return;
+    const kin = smoothstep(c.from, c.from + 0.04, p);
+    const kout = smoothstep(c.to - 0.03, c.to, p);
+    const on = kin > 0 && kout < 1;
+    if (!on && c.state === 0) return;
+    c.state = on ? 1 : 0;
+    c.el.style.visibility = on ? 'visible' : 'hidden';
+    c.words.forEach((w, i) => {
+      const a = easeOut(clamp(kin * 1.7 - i * 0.22, 0, 1));
+      const b = easeOut(clamp(kout * 1.6 - i * 0.12, 0, 1));
+      w.style.transform = `translate3d(0, ${((1 - a) * 108 - b * 108).toFixed(2)}%, 0)`;
+    });
+    const r = smoothstep(c.from + 0.015, c.from + 0.045, p) * (1 - kout);
+    c.rest.forEach((el) => {
+      el.style.opacity = r.toFixed(3);
+      el.style.transform = `translate3d(0, ${((1 - r) * 12).toFixed(1)}px, 0)`;
+    });
   }
 
   return {
     tourProgress,
     lumeOverlay,
+    prepareChapter,
+    chapterProgress,
     goTo,
     setLumeImage(url) {
       if (!url) return;

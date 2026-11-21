@@ -377,7 +377,7 @@ function buildRocksAndShrubs() {
   for (let k = 0; k < 26; k++) {
     const x = -28 + r() * 56;
     const z = 9.5 + r() * 2.5;
-    if (x > -10 && x < 3 && z < 11.6) continue;
+    if (x > -13 && x < 2.6 && z < 11.9) continue;
     const s = 0.35 + r() * 0.7;
     rocks.push({ x, y: FLOOR + 0.05, z, sx: s * 1.4, sy: s, sz: s, ry: r() * 6 });
   }
@@ -395,7 +395,7 @@ function buildRocksAndShrubs() {
     if (k < 70) {
       x = -29 + r() * 58;
       z = 8.5 + r() * 3.6;
-      if (x > -10 && x < 3 && z < 11.2) continue;
+      if (x > -13 && x < 2.6 && z < 11.6) continue;
       if (x > 11 && x < 16 && z < 11) continue;
       y = FLOOR;
     } else {
@@ -459,11 +459,49 @@ function bboxUV(geo) {
   return geo;
 }
 
+// Materiais das janelas acesas, registrados para a animação de "acender a casa".
+const GLOWS = [];
+let glowOrder = 0;
 function glowMaterial(canvasEl, boost = 1) {
   const tex = T.toTexture(canvasEl);
   const m = new THREE.MeshBasicMaterial({ map: tex });
   m.color.setRGB(1.5 * boost, 1.22 * boost, 0.9 * boost);
+  GLOWS.push({ mat: m, base: m.color.clone(), order: glowOrder });
   return m;
+}
+
+// Vão da porta de entrada no volume central (coordenadas locais do volume).
+export const DOOR = { x0: -1.25, x1: 1.25, y0: 0.12, y1: 3.05, z: 6.0 };
+
+function portalMaterial(glowTex, glowColor, mapUV) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      tPortal: { value: null },
+      tGlow: { value: glowTex },
+      glowColor: { value: glowColor },
+      uMix: { value: 0 },
+      uRes: { value: new THREE.Vector2(1, 1) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tPortal;
+      uniform sampler2D tGlow;
+      uniform vec3 glowColor;
+      uniform float uMix;
+      uniform vec2 uRes;
+      varying vec2 vUv;
+      void main() {
+        vec3 glow = texture2D(tGlow, vUv).rgb * glowColor;
+        vec3 inside = uMix > 0.0 ? texture2D(tPortal, gl_FragCoord.xy / uRes).rgb : glow;
+        gl_FragColor = vec4(mix(glow, inside, uMix), 1.0);
+      }`,
+    fog: false,
+  });
 }
 
 function buildHouse(mats) {
@@ -479,7 +517,11 @@ function buildHouse(mats) {
   ];
   const doorTargets = [];
 
-  for (const v of V) {
+  const ORDER = [0, 1, 1, 2, 2];
+  let portal = null;
+  const leaves = [];
+  V.forEach((v, vi) => {
+    glowOrder = ORDER[vi];
     const g = new THREE.Group();
     g.position.set(v.x, FLOOR, 0);
     const shape = pentagon(v.w, v.h, v.rh);
@@ -488,6 +530,10 @@ function buildHouse(mats) {
     const bodyMesh = new THREE.Mesh(body, mats.stone);
     g.add(bodyMesh);
     iso.push(bodyMesh);
+    // embasamento em pedra escura
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(v.w + 0.16, 0.42, v.d + 0.16), mats.plinth);
+    plinth.position.set(0, 0.21, v.z0 + v.d / 2);
+    g.add(plinth);
 
     // telhado: duas águas com beiral e forro de madeira
     const ov = 0.7, t = 0.32;
@@ -522,14 +568,92 @@ function buildHouse(mats) {
       const gg = bboxUV(new THREE.ShapeGeometry(s));
       const H = topAt(0);
       const tex = T.windowGlow({ w: 2048, h: Math.round(2048 * (H / (cw * 2))), cols: v.front === 'glass' ? 5 : 3, floors: 2, seed: v.seed, door: v.balcony });
-      const glass = new THREE.Mesh(gg, glowMaterial(tex, v.balcony ? 1.05 : 0.95));
+      const glassMat = glowMaterial(tex, v.balcony ? 1.05 : 0.95);
+      const glass = new THREE.Mesh(gg, glassMat);
       glass.position.z = zf;
       g.add(glass);
-      // moldura escura
+      // moldura escura e caixilhos em 3D (dão profundidade à fachada)
       const frame = new THREE.Mesh(new THREE.BoxGeometry(cw * 2 + 0.3, 0.22, 0.3), mats.trim);
       frame.position.set(0, 0.1, zf);
       g.add(frame);
-      if (v.balcony) doorTargets.push(new THREE.Vector3(v.x, FLOOR + 1.3, zf));
+      const cols = v.front === 'glass' ? 5 : 3;
+      for (let i = 0; i <= cols; i++) {
+        const x = -cw + ((2 * cw) / cols) * i;
+        const y0 = v.balcony && x > DOOR.x0 - 0.1 && x < DOOR.x1 + 0.1 ? DOOR.y1 : 0.12;
+        const y1 = topAt(x) + (i === 0 || i === cols ? 0 : 0.05);
+        const mm = new THREE.Mesh(new THREE.BoxGeometry(i === 0 || i === cols ? 0.16 : 0.09, y1 - y0, 0.14), mats.trim);
+        mm.position.set(x, (y0 + y1) / 2, zf + 0.06);
+        g.add(mm);
+      }
+      const yF = 0.12 + (H - 0.12) / 2;
+      const tr = new THREE.Mesh(new THREE.BoxGeometry(cw * 2, 0.2, 0.16), mats.trim);
+      tr.position.set(0, yF, zf + 0.07);
+      g.add(tr);
+      for (const sgn of [-1, 1]) {
+        const rake = new THREE.Mesh(new THREE.BoxGeometry(0.14, Math.hypot(cw, topAt(0) - topAt(cw)) + 0.1, 0.14), mats.trim);
+        rake.position.set((sgn * cw) / 2, (topAt(0) + topAt(cw)) / 2, zf + 0.06);
+        rake.rotation.z = sgn * Math.atan2(cw, topAt(0) - topAt(cw));
+        g.add(rake);
+      }
+      if (v.balcony) {
+        doorTargets.push(new THREE.Vector3(v.x, FLOOR + 1.3, zf));
+        // portal: mostra o interior de verdade através da porta (renderizado ao vivo)
+        const pw = DOOR.x1 - DOOR.x0, ph = DOOR.y1 - DOOR.y0;
+        const pg = new THREE.PlaneGeometry(pw, ph);
+        const uv = pg.attributes.uv;
+        const pp = pg.attributes.position;
+        for (let k = 0; k < pp.count; k++) {
+          const x = pp.getX(k) + (DOOR.x0 + DOOR.x1) / 2;
+          const y = pp.getY(k) + (DOOR.y0 + DOOR.y1) / 2;
+          uv.setXY(k, (x + cw) / (2 * cw), (y - 0.12) / (H - 0.12));
+        }
+        portal = new THREE.Mesh(pg, portalMaterial(glassMat.map, glassMat.color, true));
+        portal.position.set((DOOR.x0 + DOOR.x1) / 2, (DOOR.y0 + DOOR.y1) / 2, zf + 0.006);
+        g.add(portal);
+        GLOWS.push({ mat: portal.material, base: glassMat.color.clone(), order: 0, portal: true });
+        // batentes e marquise
+        for (const x of [DOOR.x0 - 0.07, DOOR.x1 + 0.07]) {
+          const jb = new THREE.Mesh(new THREE.BoxGeometry(0.14, DOOR.y1 - 0.05, 0.3), mats.trim);
+          jb.position.set(x, (DOOR.y1 + 0.05) / 2, zf + 0.08);
+          g.add(jb);
+        }
+        const head = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.42, 0.16, 0.3), mats.trim);
+        head.position.set(0, DOOR.y1 + 0.08, zf + 0.08);
+        g.add(head);
+        const canopy = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.16, 1.7), mats.trim);
+        canopy.position.set(0, DOOR.y1 + 0.55, zf + 0.85);
+        g.add(canopy);
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.02, 0.12), mats.bollard);
+        strip.position.set(0, DOOR.y1 + 0.465, zf + 0.85);
+        g.add(strip);
+        // porta dupla de vidro com caixilho escuro, abrindo para fora
+        const leafW = pw / 2, leafH = DOOR.y1 - DOOR.y0 - 0.02;
+        for (const side of [-1, 1]) {
+          const hinge = new THREE.Group();
+          hinge.position.set(side < 0 ? DOOR.x0 : DOOR.x1, DOOR.y0, zf + 0.05);
+          const dir = side < 0 ? 1 : -1; // folha cresce para o centro
+          const leaf = new THREE.Group();
+          const fr = (w, h, x, y) => {
+            const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.06), mats.trim);
+            b.position.set(x, y, 0);
+            leaf.add(b);
+          };
+          fr(0.07, leafH, (dir * 0.07) / 2, leafH / 2);
+          fr(0.07, leafH, dir * (leafW - 0.035), leafH / 2);
+          fr(leafW, 0.08, (dir * leafW) / 2, 0.04);
+          fr(leafW, 0.08, (dir * leafW) / 2, leafH - 0.04);
+          const gl = new THREE.Mesh(new THREE.PlaneGeometry(leafW - 0.1, leafH - 0.14), mats.doorGlass);
+          gl.position.set((dir * leafW) / 2, leafH / 2, 0);
+          leaf.add(gl);
+          const pull = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.4, 0.05), mats.brass);
+          pull.position.set(dir * (leafW - 0.16), 1.15, 0.07);
+          leaf.add(pull);
+          hinge.add(leaf);
+          hinge.userData.side = side;
+          g.add(hinge);
+          leaves.push(hinge);
+        }
+      }
     }
     if (v.front === 'stone' || v.front === 'stoneSmall') {
       const cols = v.front === 'stone' ? 2 : 1;
@@ -549,14 +673,37 @@ function buildHouse(mats) {
           g.add(fr);
         }
       }
-      // janela estreita no oitão
+      // oitão revestido de ripas de madeira, com janela estreita
+      const gs = new THREE.Shape([new THREE.Vector2(-v.w / 2 + 0.05, v.h - 0.15), new THREE.Vector2(v.w / 2 - 0.05, v.h - 0.15), new THREE.Vector2(0, v.h + v.rh - 0.1)]);
+      const gable = new THREE.Mesh(new THREE.ShapeGeometry(gs), mats.cladding);
+      gable.position.z = zf + 0.02;
+      g.add(gable);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(v.w + 0.1, 0.18, 0.2), mats.trim);
+      band.position.set(0, v.h - 0.16, zf + 0.05);
+      g.add(band);
       const gt = T.windowGlow({ w: 128, h: 384, cols: 1, floors: 1, seed: v.seed + 40, shelves: false });
-      const gw = new THREE.Mesh(new THREE.PlaneGeometry(0.8, Math.min(2.4, v.rh * 0.55)), glowMaterial(gt, 0.8));
-      gw.position.set(0, v.h + v.rh * 0.32, zf + 0.01);
+      const gwh = Math.min(2.4, v.rh * 0.55);
+      const gw = new THREE.Mesh(new THREE.PlaneGeometry(0.8, gwh), glowMaterial(gt, 0.8));
+      gw.position.set(0, v.h + v.rh * 0.32, zf + 0.04);
       g.add(gw);
+      const gwf = new THREE.Mesh(new THREE.BoxGeometry(0.98, gwh + 0.18, 0.08), mats.trim);
+      gwf.position.set(0, v.h + v.rh * 0.32, zf + 0.0);
+      g.add(gwf);
+      // arandelas ao lado das janelas do térreo
+      for (const sx of v.front === 'stone' ? [-v.w / 2 + 0.45, v.w / 2 - 0.45] : [-1.75, 1.75]) {
+        const sconce = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.14), mats.trim);
+        sconce.position.set(sx, 2.35, zf + 0.08);
+        g.add(sconce);
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 0.1), mats.bollard);
+        lamp.position.set(sx, 2.17, zf + 0.08);
+        g.add(lamp);
+        const wash = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.5), mats.wash);
+        wash.position.set(sx, 1.45, zf + 0.025);
+        g.add(wash);
+      }
     }
     if (v.balcony) {
-      const by = 3.75;
+      const by = 0.12 + (v.h + v.rh - inset * 1.6 - 0.12) / 2 - 0.12;
       const slab = new THREE.Mesh(new THREE.BoxGeometry(v.w - 0.4, 0.22, 1.6), mats.trim);
       slab.position.set(0, by, zf + 0.8);
       g.add(slab);
@@ -578,9 +725,10 @@ function buildHouse(mats) {
       g.add(capm);
     }
     house.add(g);
-  }
+  });
 
   // ligações envidraçadas de cobertura plana
+  glowOrder = 1.5;
   const links = [
     { x0: -8.5, x1: -5, z0: -5, z1: 2.5 },
     { x0: 5, x1: 8.6, z0: -5, z1: 2.2 },
@@ -602,7 +750,7 @@ function buildHouse(mats) {
     house.add(roofSlab);
   });
 
-  return { house, iso, door: doorTargets[0] };
+  return { house, iso, door: doorTargets[0], portal, leaves };
 }
 
 function buildTerrace(mats) {
@@ -618,7 +766,7 @@ function buildTerrace(mats) {
     g.add(st);
   }
   // piscina elevada com borda infinita
-  const px0 = -9.6, px1 = 1.6, pz0 = 7.2, pz1 = 10.9, ph = 0.55;
+  const px0 = -12.4, px1 = -2.4, pz0 = 7.4, pz1 = 10.9, ph = 0.55;
   const box = new THREE.Mesh(new THREE.BoxGeometry(px1 - px0, ph, pz1 - pz0), mats.stone);
   box.position.set((px0 + px1) / 2, FLOOR + ph / 2, (pz0 + pz1) / 2);
   g.add(box);
@@ -653,7 +801,7 @@ function buildTerrace(mats) {
   // balizadores
   const bollardGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.5, 8);
   for (let x = -27; x <= 27; x += 4.5) {
-    if (x > -10.5 && x < 2) continue;
+    if (x > -13 && x < 2.2) continue;
     const b = new THREE.Mesh(bollardGeo, mats.bollard);
     b.position.set(x, FLOOR + 0.25, 11.6);
     g.add(b);
@@ -697,6 +845,11 @@ export function buildExterior({ renderer = null, quality = 'high', wordmarkText 
     cushion: new THREE.MeshStandardMaterial({ color: '#e9e2d6', roughness: 0.9 }),
     bollard: new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.2, 1.3) }),
     railGlass: new THREE.MeshBasicMaterial({ color: '#bfe2ff', transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide }),
+    plinth: new THREE.MeshStandardMaterial({ map: T.toTexture(T.stone(19, ['#6e665a', '#5f584e', '#7a7265', '#575047']), { repeat: [1 / 3, 1 / 3] }), roughness: 0.95 }),
+    cladding: new THREE.MeshStandardMaterial({ map: T.toTexture(T.slats(14), { repeat: [1 / 1.6, 1 / 1.6] }), color: '#a77d55', roughness: 0.85 }),
+    wash: new THREE.MeshBasicMaterial({ map: T.toTexture(T.lightWash()), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: new THREE.Color(0.9, 0.6, 0.3) }),
+    doorGlass: new THREE.MeshStandardMaterial({ color: '#fff1dc', transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0, depthWrite: false, side: THREE.DoubleSide }),
+    brass: new THREE.MeshStandardMaterial({ color: '#c79a5b', roughness: 0.3, metalness: 0.9 }),
   };
 
   const sky = buildSky();
@@ -715,7 +868,7 @@ export function buildExterior({ renderer = null, quality = 'high', wordmarkText 
   scene.add(terrain);
   scene.add(buildForest(quality === 'high' ? 1500 : 850));
   scene.add(buildRocksAndShrubs());
-  const { house, iso, door } = buildHouse(mats);
+  const { house, iso, door, portal, leaves } = buildHouse(mats);
   scene.add(house);
   const terrace = buildTerrace(mats);
   scene.add(terrace.group);
@@ -744,7 +897,7 @@ export function buildExterior({ renderer = null, quality = 'high', wordmarkText 
     return L;
   });
   const poolLight = new THREE.PointLight('#57e0ff', 25, 12, 1.6);
-  poolLight.position.set(-4, FLOOR + 1.4, 9.5);
+  poolLight.position.set(-7.4, FLOOR + 1.4, 9.4);
   scene.add(poolLight);
   const fireLight = new THREE.PointLight('#ff7a2a', 18, 10, 1.6);
   fireLight.position.set(19.5, FLOOR + 1.3, 9.4);
@@ -764,11 +917,54 @@ export function buildExterior({ renderer = null, quality = 'high', wordmarkText 
     wordmark.position.set(0, wordmark.userData.baseY, WORD_Z);
   }
 
-  function update(time, camera) {
+  const poolTex = mats.pool.map;
+  const lightBase = warmLights.map((L) => L.intensity);
+  let lastLights = -1;
+  // lights: 0 = casa apagada, 1 = tudo aceso (anima na abertura, por volume)
+  function setLights(k) {
+    if (Math.abs(k - lastLights) < 0.002) return;
+    lastLights = k;
+    const on = (order) => smoothstep(order * 0.2, order * 0.2 + 0.34, k);
+    for (const gl of GLOWS) {
+      const f = 0.06 + 0.94 * on(gl.order);
+      if (gl.portal) gl.mat.uniforms.glowColor.value.copy(gl.base).multiplyScalar(f);
+      else gl.mat.color.copy(gl.base).multiplyScalar(f);
+    }
+    warmLights.forEach((L, i) => (L.intensity = lightBase[i] * on(i === 0 ? 0 : i < 3 ? 1 : 2)));
+    const outdoor = on(2.4);
+    poolLight.intensity = 25 * outdoor;
+    mats.pool.color.setRGB(0.25 + 1.25 * outdoor, 0.3 + 1.3 * outdoor, 0.35 + 1.35 * outdoor);
+    mats.bollard.color.setRGB(3 * outdoor + 0.05, 2.2 * outdoor + 0.04, 1.3 * outdoor + 0.03);
+    const sc = on(1.3);
+    mats.wash.color.setRGB(0.9 * sc, 0.6 * sc, 0.3 * sc);
+  }
+
+  function update(time, camera, lights = 1) {
     lake.material.uniforms.time.value = time;
     sky.position.copy(camera.position);
     const f = 1 + Math.sin(time * 7.3) * 0.08 + Math.sin(time * 13.1) * 0.06;
-    fireLight.intensity = 18 * f;
+    fireLight.intensity = 18 * f * smoothstep(0.5, 0.9, lights);
+    poolTex.offset.set(Math.sin(time * 0.3) * 0.02, time * 0.012);
+    setLights(lights);
+  }
+
+  // porta: 0 = fechada, 1 = aberta (~105°, para fora)
+  function setDoor(k) {
+    const a = k * 1.84;
+    for (const h of leaves) h.rotation.y = h.userData.side < 0 ? -a : a;
+  }
+
+  // portal: textura do interior renderizada com a câmera equivalente
+  const portalMat = portal.material;
+  const mainCam = { cam: null };
+  portal.onBeforeRender = (r, sc, cam) => {
+    portalMat.uniforms.uMix.value = cam === mainCam.cam ? portalMat.userData.mix || 0 : 0;
+  };
+  function setPortal(texture, w, h, mix, camera) {
+    portalMat.uniforms.tPortal.value = texture;
+    portalMat.uniforms.uRes.value.set(w, h);
+    portalMat.userData.mix = mix;
+    mainCam.cam = camera;
   }
 
   function setReflectionSize(w, h) {
@@ -795,5 +991,5 @@ export function buildExterior({ renderer = null, quality = 'high', wordmarkText 
     });
   }
 
-  return { scene, lake, wordmark, fitWordmark, update, door, isoMeshes, house, terrace, setReflectionSize, enableShadows };
+  return { scene, lake, wordmark, fitWordmark, update, door, isoMeshes, house, terrace, setReflectionSize, enableShadows, setDoor, setPortal, portal };
 }

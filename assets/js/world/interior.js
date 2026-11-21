@@ -15,7 +15,9 @@ function worldUV(geo, sx, sy) {
 }
 
 // Parede com aberturas retangulares. axis 'x': corre em x (z fixo); axis 'z': corre em z (x fixo).
-function wall(group, mat, axis, fixed, u0, u1, H, openings = [], t = 0.3) {
+function wall(group, mat, axis, fixed, u0, u1, H, openings = [], t = 0.3, e0 = 0, e1 = 0) {
+  u0 -= e0;
+  u1 += e1;
   const cuts = new Set([u0, u1]);
   openings.forEach((o) => { cuts.add(Math.max(u0, o.u0)); cuts.add(Math.min(u1, o.u1)); });
   const us = [...cuts].sort((a, b) => a - b);
@@ -41,8 +43,18 @@ function wall(group, mat, axis, fixed, u0, u1, H, openings = [], t = 0.3) {
 }
 
 // Caixilhos finos dentro de uma abertura.
-function mullions(group, mat, axis, fixed, o, cols, rows = 1) {
+function mullions(group, mat, axis, fixed, o, cols, rows = 1, pane = null) {
   const w = o.u1 - o.u0, h = o.v1 - o.v0;
+  if (pane) {
+    const gp = new THREE.Mesh(new THREE.PlaneGeometry(w, h), pane);
+    if (axis === 'x') gp.position.set(o.u0 + w / 2, o.v0 + h / 2, fixed);
+    else {
+      gp.rotation.y = Math.PI / 2;
+      gp.position.set(fixed, o.v0 + h / 2, o.u0 + w / 2);
+    }
+    gp.renderOrder = 3;
+    group.add(gp);
+  }
   const add = (cx, cy, sw, sh) => {
     const m = new THREE.Mesh(axis === 'x' ? box(sw, sh, 0.08) : box(0.08, sh, sw), mat);
     if (axis === 'x') m.position.set(cx, cy, fixed);
@@ -121,7 +133,7 @@ export function buildInterior(renderer) {
     glowSoft: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 0.9, 0.55) }),
     fire: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 1.9, 0.45) }),
     black: new THREE.MeshStandardMaterial({ color: '#0f0f10', roughness: 0.5 }),
-    glass: new THREE.MeshBasicMaterial({ color: '#9fc6e6', transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide }),
+    glass: new THREE.MeshStandardMaterial({ color: '#dcebf5', transparent: true, opacity: 0.08, roughness: 0.03, metalness: 0, envMapIntensity: 1.1, depthWrite: false, side: THREE.DoubleSide }),
   };
 
   const floorGeo = (w, d) => worldUV(new THREE.PlaneGeometry(w, d), w / 4, d / 4).rotateX(-Math.PI / 2);
@@ -135,20 +147,36 @@ export function buildInterior(renderer) {
   const GH = 6.5, RIDGE = 10;
   addFloor(-7, 7, -16, 0);
   // parede esquerda (escada) e direita (abertura para a cozinha)
-  wall(g, M.plaster, 'z', -7.15, -16, 0, GH);
-  wall(g, M.plaster, 'z', 7.15, -16, 0, GH, [{ u0: -12, u1: -4.4, v0: 0, v1: 3.7 }]);
+  wall(g, M.plaster, 'z', -7.15, -16, 0, GH, [], 0.3, 0.3, 0.15);
+  wall(g, M.plaster, 'z', 7.15, -16, 0, GH, [{ u0: -12, u1: -4.4, v0: 0, v1: 3.7 }], 0.3, 0.3, 0.15);
   // fundo com duas janelas altas e lareira de pedra
   const backWins = [{ u0: -5.4, u1: -3.6, v0: 0.4, v1: 6.2 }, { u0: 3.6, u1: 5.4, v0: 0.4, v1: 6.2 }];
-  wall(g, M.plaster, 'x', -16.15, -7, 7, GH, backWins);
-  backWins.forEach((o) => mullions(g, M.steel, 'x', -16.05, o, 1, 3));
+  wall(g, M.plaster, 'x', -16.15, -7, 7, GH, backWins, 0.3, 0.3, 0.3);
+  backWins.forEach((o) => mullions(g, M.steel, 'x', -16.05, o, 1, 3, M.glass));
   // oitão do fundo (triângulo)
   const tri = new THREE.Shape([new THREE.Vector2(-7.3, 0), new THREE.Vector2(7.3, 0), new THREE.Vector2(0, RIDGE - GH)]);
   const triMesh = new THREE.Mesh(new THREE.ShapeGeometry(tri), M.plaster);
   triMesh.position.set(0, GH, -16);
   g.add(triMesh);
   // frente de vidro (por onde se entra)
-  const frontO = { u0: -6.8, u1: 6.8, v0: 0, v1: GH - 0.2 };
-  mullions(g, M.steel, 'x', 0.05, frontO, 6, 2);
+  // fachada de vidro com a porta dupla de entrada (vão x ∈ [-1.25, 1.25], 3 m de altura)
+  mullions(g, M.steel, 'x', 0.05, { u0: -7.0, u1: -1.3, v0: 0, v1: GH - 0.2 }, 2, 2, M.glass);
+  mullions(g, M.steel, 'x', 0.05, { u0: 1.3, u1: 7.0, v0: 0, v1: GH - 0.2 }, 2, 2, M.glass);
+  mullions(g, M.steel, 'x', 0.05, { u0: -1.3, u1: 1.3, v0: 3.05, v1: GH - 0.2 }, 1, 1, M.glass);
+  for (const x of [-1.3, 1.3]) {
+    const jamb = new THREE.Mesh(box(0.12, 3.05, 0.2), M.steel);
+    jamb.position.set(x, 1.525, 0.05);
+    g.add(jamb);
+  }
+  const doorHead = new THREE.Mesh(box(2.72, 0.14, 0.2), M.steel);
+  doorHead.position.set(0, 3.05, 0.05);
+  g.add(doorHead);
+  const frontHeader = new THREE.Mesh(box(14.6, 0.3, 0.3), M.beam);
+  frontHeader.position.set(0, GH - 0.15, 0.05);
+  g.add(frontHeader);
+  const threshold = new THREE.Mesh(box(2.6, 0.03, 0.4), M.steel);
+  threshold.position.set(0, 0.015, 0.05);
+  g.add(threshold);
   const frontTri = new THREE.Mesh(new THREE.ShapeGeometry(tri), M.glass);
   frontTri.position.set(0, GH, 0.05);
   g.add(frontTri);
@@ -288,12 +316,35 @@ export function buildInterior(renderer) {
   art2.visible = false;
   g.add(art2);
 
+  // objetos do salão: livros na mesa de centro, luminária de piso, mesa lateral
+  [['#2f4858', 0.42], ['#c9b79c', 0.38]].forEach(([c, w], i) => {
+    const b = new THREE.Mesh(rbox(w, 0.05, 0.3, 0.01), new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }));
+    b.position.set(0.2 + i * 0.05, 0.385 + i * 0.05, -11.55);
+    b.rotation.y = 0.2 - i * 0.35;
+    g.add(b);
+  });
+  const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#2a2724', roughness: 0.4, side: THREE.DoubleSide }));
+  bowl.position.set(0.95, 0.52, -11.6);
+  g.add(bowl);
+  const fl = new THREE.Group();
+  const flStem = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.6, 8), M.steel);
+  flStem.position.y = 0.8;
+  const flBase = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.03, 20), M.steel);
+  const flShade = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.32, 24, 1, true), M.glowSoft);
+  flShade.position.y = 1.7;
+  fl.add(flStem, flBase, flShade);
+  fl.position.set(-3.5, 0, -8.4);
+  g.add(fl);
+  const side = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.5, 24), M.walnut);
+  side.position.set(-3.1, 0.25, -9.4);
+  g.add(side);
+
   // ======== COZINHA / JANTAR x[7,25] z[-14,-2] ========
   const KH = 4.2;
   addFloor(7, 25, -14, -2);
   const kFront = { u0: 8.4, u1: 23.6, v0: 0.5, v1: 3.7 };
   wall(g, M.plaster, 'x', -1.85, 7, 25, KH, [kFront]);
-  mullions(g, M.steel, 'x', -1.8, kFront, 6, 1);
+  mullions(g, M.steel, 'x', -1.8, kFront, 6, 1, M.glass);
   wall(g, M.plaster, 'x', -14.15, 7, 25, KH);
   const kCeil = new THREE.Mesh(new THREE.PlaneGeometry(18, 12).rotateX(Math.PI / 2), M.plasterWarm);
   kCeil.position.set(16, KH, -8);
@@ -377,22 +428,51 @@ export function buildInterior(renderer) {
     cable.position.set(11 + k * 1.0, (KH + 2.4) / 2, -4.2);
     g.add(cable);
   }
+  // objetos da cozinha: tapete sob a mesa, vasos com galhos, fruteira
+  const krug = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 2.9).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: T.toTexture(T.rug(15, ['#cbbfae', '#a89a85', '#4f4234'])), roughness: 1 }));
+  krug.position.set(13, 0.012, -4.2);
+  g.add(krug);
+  for (const [x, h] of [[12.2, 0.34], [13.6, 0.26]]) {
+    const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, h, 20), new THREE.MeshStandardMaterial({ color: '#d9d2c6', roughness: 0.35 }));
+    vase.position.set(x, 0.8 + h / 2, -4.2);
+    g.add(vase);
+    for (let k = 0; k < 4; k++) {
+      const br = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.006, 0.7, 5), M.beam);
+      br.position.set(x + (r() - 0.5) * 0.1, 0.8 + h + 0.3, -4.2 + (r() - 0.5) * 0.1);
+      br.rotation.set((r() - 0.5) * 0.6, 0, (r() - 0.5) * 0.6);
+      g.add(br);
+    }
+  }
+  const fbowl = new THREE.Mesh(new THREE.SphereGeometry(0.22, 24, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#3a2a1e', roughness: 0.5, side: THREE.DoubleSide }));
+  fbowl.position.set(17.6, 1.18, -10.4);
+  g.add(fbowl);
+  ['#d98b2b', '#c4452b', '#e0b03a', '#8aa23a'].forEach((c, i) => {
+    const fruit = new THREE.Mesh(new THREE.SphereGeometry(0.06, 14, 10), new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 }));
+    fruit.position.set(17.52 + (i % 2) * 0.12, 1.02 + 0.05 * Math.floor(i / 2), -10.45 + (i % 3) * 0.06);
+    g.add(fruit);
+  });
+  plant(23.6, -2.7, 1.0);
+
   // divisória de aço e vidro para o estúdio
   const door = { u0: -9.4, u1: -6.6, v0: 0, v1: 2.7 };
   const partO = { u0: -14, u1: -2, v0: 0, v1: KH };
-  mullions(g, M.steel, 'z', 25, { u0: -14, u1: -9.4, v0: 0, v1: KH }, 3, 2);
-  mullions(g, M.steel, 'z', 25, { u0: -6.6, u1: -2, v0: 0, v1: KH }, 3, 2);
-  mullions(g, M.steel, 'z', 25, { u0: door.u0, u1: door.u1, v0: door.v1, v1: KH }, 2, 1);
+  mullions(g, M.steel, 'z', 25, { u0: -14, u1: -9.4, v0: 0, v1: 3.4 }, 3, 2, M.glass);
+  mullions(g, M.steel, 'z', 25, { u0: -6.6, u1: -2, v0: 0, v1: 3.4 }, 3, 2, M.glass);
+  mullions(g, M.steel, 'z', 25, { u0: door.u0, u1: door.u1, v0: door.v1, v1: 3.4 }, 2, 1, M.glass);
+  // testeira entre o forro da cozinha (4,2 m) e o do estúdio (3,4 m)
+  const header = new THREE.Mesh(box(0.3, KH - 3.4 + 0.02, 12.6), M.plasterWarm);
+  header.position.set(25, (KH + 3.4) / 2, -8);
+  g.add(header);
   void partO;
 
   // ======== ESTÚDIO x[25,33] z[-14,-2] ========
   const SH = 3.4;
   addFloor(25, 33, -14, -2);
   const sWin = { u0: -10, u1: -6, v0: 0.85, v1: 3.0 };
-  wall(g, M.plaster, 'z', 33.15, -14, -2, SH, [sWin]);
-  mullions(g, M.steel, 'z', 33.05, sWin, 2, 1);
-  wall(g, M.plaster, 'x', -14.15, 25, 33, SH);
-  wall(g, M.plaster, 'x', -1.85, 25, 33, SH);
+  wall(g, M.plaster, 'z', 33.15, -14, -2, SH, [sWin], 0.3, 0.3, 0.3);
+  mullions(g, M.steel, 'z', 33.05, sWin, 2, 1, M.glass);
+  wall(g, M.plaster, 'x', -14.15, 25, 33, SH, [], 0.3, 0, 0.3);
+  wall(g, M.plaster, 'x', -1.85, 25, 33, SH, [], 0.3, 0, 0.3);
   const sCeil = new THREE.Mesh(new THREE.PlaneGeometry(8, 12).rotateX(Math.PI / 2), M.plasterWarm);
   sCeil.position.set(29, SH, -8);
   g.add(sCeil);
@@ -446,10 +526,11 @@ export function buildInterior(renderer) {
   const lidBack = new THREE.Mesh(box(0.008, 0.225, 0.34), base.material);
   lidBack.position.set(0.006, 0.112, 0);
   lid.add(lidBack);
-  const screenCanvas = T.canvas(1024, 640);
+  const SCW = 2560, SCH = 1600;
+  const screenCanvas = T.canvas(SCW, SCH);
   const sctx = screenCanvas.getContext('2d');
   sctx.fillStyle = '#0b1622';
-  sctx.fillRect(0, 0, 1024, 640);
+  sctx.fillRect(0, 0, SCW, SCH);
   const screenTex = T.toTexture(screenCanvas);
   const screenMat = new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false });
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.318, 0.2), screenMat);
@@ -559,34 +640,45 @@ export function buildInterior(renderer) {
     }
   }
 
-  function setScreen(img, title = 'LUME') {
-    const W = 1024, H = 640;
-    sctx.fillStyle = '#0b1622';
+  // A tela mostra a página do projeto como ela aparece no navegador: a região central tem a
+  // proporção da janela e reproduz a imagem (object-fit: cover) e o sombreado do CSS.
+  function setScreen(img, aspect = 16 / 10, mobile = false) {
+    const W = SCW, H = SCH;
+    const cover = (x, y, w, h) => {
+      if (!img) return;
+      const s = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+      const iw = img.naturalWidth * s, ih = img.naturalHeight * s;
+      sctx.drawImage(img, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih);
+    };
+    sctx.fillStyle = '#06121d';
     sctx.fillRect(0, 0, W, H);
-    if (img) {
-      const s = Math.max(W / img.width, H / img.height);
-      const iw = img.width * s, ih = img.height * s;
-      sctx.drawImage(img, (W - iw) / 2, (H - ih) / 2, iw, ih);
+    cover(0, 0, W, H);
+    sctx.fillStyle = 'rgba(5,15,24,0.5)';
+    sctx.fillRect(0, 0, W, H);
+    let rw = W, rh = W / aspect;
+    if (aspect < W / H) {
+      rh = H;
+      rw = H * aspect;
     }
-    const lg = sctx.createLinearGradient(0, 0, W * 0.6, 0);
-    lg.addColorStop(0, 'rgba(6,16,26,0.75)');
-    lg.addColorStop(1, 'rgba(6,16,26,0)');
-    sctx.fillStyle = lg;
-    sctx.fillRect(0, 0, W, H);
-    sctx.fillStyle = '#eaf4f4';
-    sctx.font = '900 30px Archivo, sans-serif';
-    if ('fontStretch' in sctx) sctx.fontStretch = 'expanded';
-    sctx.fillText('CASA', 56, 150);
-    sctx.font = '900 118px Archivo, sans-serif';
-    sctx.fillText(title, 50, 260);
-    sctx.fillStyle = 'rgba(234,244,244,0.75)';
-    sctx.fillRect(56, 292, 300, 4);
-    sctx.fillStyle = '#e9f1f1';
+    const rx = (W - rw) / 2, ry = (H - rh) / 2;
+    sctx.save();
     sctx.beginPath();
-    sctx.moveTo(0, H * 0.78);
-    sctx.lineTo(W * 0.42, H);
-    sctx.lineTo(0, H);
-    sctx.fill();
+    sctx.rect(rx, ry, rw, rh);
+    sctx.clip();
+    cover(rx, ry, rw, rh);
+    const grad = (x0, y0, x1, y1, stops) => {
+      const g = sctx.createLinearGradient(x0, y0, x1, y1);
+      stops.forEach(([o, a]) => g.addColorStop(o, `rgba(5,15,24,${a})`));
+      sctx.fillStyle = g;
+      sctx.fillRect(rx, ry, rw, rh);
+    };
+    if (mobile) {
+      grad(0, ry, 0, ry + rh, [[0, 0.88], [0.46, 0.55], [0.7, 0.15], [1, 0.55]]);
+    } else {
+      grad(0, ry, 0, ry + rh, [[0, 0.6], [0.2, 0]]);
+      grad(rx, 0, rx + rw, 0, [[0, 0.86], [0.34, 0.5], [0.58, 0]]);
+    }
+    sctx.restore();
     screenTex.needsUpdate = true;
   }
 

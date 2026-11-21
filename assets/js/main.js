@@ -3,16 +3,15 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { buildExterior } from './world/exterior.js';
 import { buildInterior } from './world/interior.js';
-import { createTour, CHAPTERS, SWITCH } from './world/tour.js';
+import { createTour, CHAPTERS, OFFSET, DOOR_OPEN, PORTAL_ON } from './world/tour.js';
 import { createStills, SHOTS, isoSVG } from './world/renders.js';
 import { clamp, smoothstep, lerp } from './world/noise.js';
 import { initBoard } from './board.js';
-import { initUI } from './ui.js';
+import { initUI, HOLD } from './ui.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -98,16 +97,24 @@ async function start() {
   await frame();
 
   // ---------- imagens pré-renderizadas (assets/renders) ----------
-  const heroImg = await loadImage('assets/renders/lume-hero.jpg');
-  if (heroImg) {
-    int.setScreen(heroImg);
-  } else {
+  const lumeImg = $('#lumeImg');
+  let screenImg = null;
+  const mobileShade = () => matchMedia('(max-width: 899px)').matches;
+  async function refreshScreen() {
+    // a tela do notebook mostra exatamente a imagem e o sombreado da página do projeto
+    const src = lumeImg.currentSrc || lumeImg.src;
+    if (!screenImg || screenImg.src !== new URL(src, location.href).href) screenImg = await loadImage(src);
+    if (screenImg) int.setScreen(screenImg, W / H, mobileShade());
+  }
+  if (lumeImg.complete && lumeImg.naturalWidth) await refreshScreen();
+  else await new Promise((r) => { lumeImg.addEventListener('load', r, { once: true }); lumeImg.addEventListener('error', r, { once: true }); setTimeout(r, 15000); });
+  if (!lumeImg.naturalWidth) {
     // sem os arquivos: gera na hora, em qualidade menor
     const url = await stills.still(ext.scene, SHOTS.hero(16 / 10), 1600, 1000, { before: upd });
-    ui.setLumeImage(url, true);
-    const img = await loadImage(url);
-    if (img) int.setScreen(img);
+    ui.setLumeImage(url);
+    await new Promise((r) => { lumeImg.onload = r; setTimeout(r, 4000); });
   }
+  await refreshScreen();
   progress(78);
   ui.setIso(isoSVG(ext.isoMeshes));
   ext.wordmark.visible = true;
@@ -132,42 +139,59 @@ async function start() {
   }
   const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.45, 0.5, 0.9);
   composer.addPass(bloom);
-  composer.addPass(new OutputPass());
+  // saída final: tone mapping ACES + vinheta + grão. No fim do mergulho na tela, o tone mapping
+  // e os efeitos somem para a tela mostrar a imagem exatamente como a página HTML.
   const grade = new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.3 } },
+    uniforms: { tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.3 }, toneMix: { value: 0 }, toneMappingExposure: { value: 1 } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float time; uniform float vignette; varying vec2 vUv;
+    fragmentShader: `
+      #include <tonemapping_pars_fragment>
+      uniform sampler2D tDiffuse; uniform float time; uniform float vignette; uniform float toneMix; varying vec2 vUv;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + time) * 43758.5453); }
       void main(){
         vec4 c = texture2D(tDiffuse, vUv);
+        vec3 tm = ACESFilmicToneMapping(c.rgb);
+        c.rgb = mix(tm, clamp(c.rgb, 0.0, 1.0), toneMix);
+        c = sRGBTransferOETF(vec4(c.rgb, 1.0));
         vec2 d = vUv - 0.5;
-        c.rgb *= 1.0 - vignette * dot(d, d) * 2.2;
-        c.rgb += (hash(gl_FragCoord.xy * 0.013) - 0.5) * 0.012;
+        float fx = 1.0 - toneMix;
+        c.rgb *= 1.0 - vignette * fx * dot(d, d) * 2.2;
+        c.rgb += (hash(gl_FragCoord.xy * 0.013) - 0.5) * 0.012 * fx;
         gl_FragColor = c;
       }`,
   });
+  grade.material.toneMapped = false;
   composer.addPass(grade);
+  // interior visto pela porta (renderizado à parte e mostrado no "portal" da fachada)
+  const portalRT = new THREE.WebGLRenderTarget(W * PR, H * PR, { type: THREE.HalfFloatType, samples: isSmall ? 0 : 2 });
+  const portalCam = new THREE.PerspectiveCamera(50, W / H, 0.05, 400);
   const reflScale = isSmall ? 0.42 : 0.5;
   function applySize() {
     renderer.setPixelRatio(PR);
     renderer.setSize(W, H, false);
     composer.setPixelRatio(PR);
     composer.setSize(W, H);
+    portalRT.setSize(Math.round(W * PR), Math.round(H * PR));
     ext.setReflectionSize(W * PR * reflScale, H * PR * reflScale);
   }
   applySize();
 
+  let lastAspect = W / H;
   const resize = () => {
     const s = size();
     if (s.w === W && Math.abs(s.h - H) < 2) return;
     W = s.w;
     H = s.h;
     applySize();
+    if (Math.abs(W / H - lastAspect) > 0.01) {
+      lastAspect = W / H;
+      setTimeout(refreshScreen, 120);
+    }
   };
   addEventListener('resize', resize);
 
   // qualidade adaptativa: se os quadros demorarem, desliga a oclusão e depois reduz a resolução
-  const perf = { frames: 0, time: 0, cooldown: 2.5, aoAllowed: !!ao };
+  const perf = { frames: 0, time: 0, cooldown: 3, aoAllowed: !!ao };
   function watchPerf(dt) {
     if (perf.cooldown > 0) {
       perf.cooldown -= dt;
@@ -192,8 +216,8 @@ async function start() {
 
   // ---------- passeio ----------
   const tourEl = $('#tour');
-  const flash = $('#flash');
-  const chapters = CHAPTERS.map((c) => ({ ...c, el: $(`[data-chapter="${c.id}"]`) }));
+  const stageEl = $('#stage');
+  const chapters = CHAPTERS.map((c) => ui.prepareChapter({ ...c, el: $(`[data-chapter="${c.id}"]`) }));
   let target = 0;
   let cur = 0;
   let intro = reduceMotion ? 1 : 0;
@@ -207,33 +231,17 @@ async function start() {
   const readScroll = () => {
     const r = tourEl.getBoundingClientRect();
     const span = tourEl.offsetHeight - innerHeight;
-    target = clamp(-r.top / span, 0, 1);
+    target = clamp(-r.top / span / HOLD, 0, 1);
     return r;
   };
   readScroll();
   cur = target;
-
-  const corners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-  const sw = 0.318 / 2, sh = 0.2 / 2;
-  const local = [[-sw, -sh], [sw, -sh], [sw, sh], [-sw, sh]];
-  function screenRect() {
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    local.forEach(([x, y], i) => {
-      corners[i].set(x, y, 0).applyMatrix4(int.screen.matrixWorld).project(camera);
-      const px = (corners[i].x * 0.5 + 0.5) * W;
-      const py = (-corners[i].y * 0.5 + 0.5) * H;
-      x0 = Math.min(x0, px); x1 = Math.max(x1, px);
-      y0 = Math.min(y0, py); y1 = Math.max(y1, py);
-    });
-    return [x0, y0, x1, y1];
-  }
 
   const heroCamObj = new THREE.PerspectiveCamera(36, 1, 0.1, 4000);
   let wmAspect = 0;
   const t0 = performance.now();
   let last = performance.now();
   let lastScene = null;
-  let visible = true;
   let jumping = false;
 
   function tick(now) {
@@ -241,31 +249,30 @@ async function start() {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     const rect = readScroll();
-    visible = rect.bottom > 0;
+    const visible = rect.bottom > 0;
     const k = jumping || reduceMotion ? 1 : 1 - Math.exp(-dt * 4.2);
     cur += (target - cur) * k;
     if (Math.abs(target - cur) < 0.00005) cur = target;
-    if (intro < 1) intro = Math.min(1, intro + dt / 2.8);
+    if (intro < 1) intro = Math.min(1, intro + dt / 3.6);
     const t = (now - t0) / 1000;
 
     ui.tourProgress(cur, intro);
-    // capítulos
-    for (const c of chapters) {
-      if (!c.el) continue;
-      const a = smoothstep(c.from, c.from + 0.03, cur) * (1 - smoothstep(c.to - 0.03, c.to, cur));
-      c.el.style.opacity = a.toFixed(3);
-      c.el.style.transform = `translate3d(0, ${(1 - a) * 18}px, 0)`;
-      c.el.classList.toggle('is-on', a > 0.5);
-    }
-    // clarão ao atravessar a porta
-    const fl = smoothstep(SWITCH - 0.028, SWITCH - 0.004, cur) * (1 - smoothstep(SWITCH + 0.004, SWITCH + 0.03, cur));
-    flash.style.opacity = fl.toFixed(3);
+    for (const c of chapters) ui.chapterProgress(c, cur);
 
-    // tela do notebook → página do projeto
-    const full = cur >= 0.997;
+    // a página do projeto assume quando a tela do notebook preenche a janela
+    const full = cur >= 0.999;
+    ui.lumeOverlay(full);
     if (!visible) return;
     const aspect = W / H;
     const { which, look } = tour.apply(camera, cur, aspect);
+    // no fim do mergulho: sem vinheta, grão, bloom e tone mapping (a tela fica idêntica à página)
+    const endK = smoothstep(0.92, 0.98, cur);
+    grade.uniforms.toneMix.value = endK;
+    // menos brilho perto da fachada de vidro (a câmera encosta nas janelas acesas)
+    const nearDoor = smoothstep(0.215, 0.27, cur) * (1 - smoothstep(0.31, 0.34, cur));
+    bloom.strength = 0.45 * (1 - endK) * (1 - 0.75 * nearDoor);
+    stageEl.style.setProperty('--shade', (1 - smoothstep(0.86, 0.95, cur)).toFixed(3));
+
     if (which === 'ext') {
       const heroW = 1 - smoothstep(0.0, 0.08, cur);
       const ease = 1 - Math.pow(1 - intro, 3);
@@ -286,10 +293,29 @@ async function start() {
         ext.fitWordmark(heroCamObj, h.wordBase);
         wmAspect = aspect;
       }
-      const wa = smoothstep(0.12, 0.62, intro);
+      const wa = smoothstep(0.1, 0.5, intro);
       ext.wordmark.material.opacity = wa;
       ext.wordmark.position.y = ext.wordmark.userData.baseY - (1 - wa) * 2.5;
-      ext.update(t, camera);
+      // a casa acende volume por volume na abertura
+      ext.update(t, camera, smoothstep(0.32, 1, intro));
+      // porta dupla abrindo e o interior aparecendo por ela
+      ext.setDoor(smoothstep(DOOR_OPEN[0], DOOR_OPEN[1], cur));
+      const pm = smoothstep(PORTAL_ON[0], PORTAL_ON[1], cur);
+      if (pm > 0) {
+        portalCam.position.copy(camera.position).sub(OFFSET);
+        portalCam.quaternion.copy(camera.quaternion);
+        portalCam.fov = camera.fov;
+        portalCam.aspect = camera.aspect;
+        portalCam.near = camera.near;
+        portalCam.updateProjectionMatrix();
+        int.update(t);
+        const old = renderer.getRenderTarget();
+        renderer.setRenderTarget(portalRT);
+        renderer.clear();
+        renderer.render(int.scene, portalCam);
+        renderer.setRenderTarget(old);
+      }
+      ext.setPortal(portalRT.texture, portalRT.width, portalRT.height, pm, camera);
     } else {
       int.update(t);
     }
@@ -297,19 +323,20 @@ async function start() {
       pass.scene = which === 'ext' ? ext.scene : int.scene;
       lastScene = which;
     }
-    if (ao) ao.enabled = which === 'int' && perf.aoAllowed;
-    ui.lumeOverlay(cur, which === 'int' && cur > 0.84 ? screenRect() : null, W, H);
+    if (ao) {
+      ao.enabled = which === 'int' && perf.aoAllowed;
+      ao.blendIntensity = 0.8 * smoothstep(0.335, 0.37, cur) * (1 - endK);
+    }
     grade.uniforms.time.value = t % 10;
     if (full && Math.abs(target - cur) < 0.0001) return; // a página do projeto cobre o canvas
     composer.render(dt);
     watchPerf(dt);
   }
 
-
   window.__mirante = {
     jump(p) {
       const span = tourEl.offsetHeight - innerHeight;
-      scrollTo(0, tourEl.offsetTop + span * p);
+      scrollTo(0, tourEl.offsetTop + span * p * HOLD);
       jumping = true;
       intro = 1;
       setTimeout(() => (jumping = false), 400);

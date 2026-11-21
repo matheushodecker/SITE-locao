@@ -3,8 +3,8 @@
 Site de arquitetura com passeio 3D guiado pela rolagem.
 
 1. **Herói:** o nome **MIRANTE** aparece gigante atrás de uma casa à beira de um lago, e o lago reflete tudo.
-2. **Passeio:** ao rolar, a câmera atravessa o lago, entra pela porta e passa pelo grande salão, pela cozinha e pelo estúdio.
-3. **Notebook:** no estúdio, a câmera mergulha na tela do notebook, que vira a página do projeto **Casa Lume**.
+2. **Passeio:** ao rolar, a câmera atravessa o lago e a porta dupla de vidro se abre. O salão de verdade aparece pela porta, renderizado ao vivo como um "portal", e a câmera entra sem corte. Depois passa pela cozinha e pelo estúdio.
+3. **Notebook:** no estúdio, a câmera mergulha até a tela do notebook preencher a janela exatamente. Nesse instante a tela vira a página do projeto **Casa Lume**, e os textos entram em sequência.
 4. **Prancha do projeto:** painéis diagonais com Análise, Ideia-guia, Função espacial, Interiores e Resposta ambiental. Em telas largas eles correm na horizontal; no celular, na vertical.
 5. **Contato:** formulário e rodapé.
 
@@ -60,7 +60,7 @@ tools/bake.html             gerador das fotos pré-renderizadas
 - **Nome gigante:** `wordmarkText` em `buildExterior()` (`assets/js/world/exterior.js`).
 - **Textos, números e contatos:** direto no `index.html`. Os dados dos gráficos ficam em `assets/js/board.js` (`SUN` e `PROGRAM`).
 - **Cores e fontes:** variáveis no topo de `assets/css/style.css`.
-- **Roteiro da câmera:** a lista de pontos `ext`/`int` em `assets/js/world/tour.js`. Cada ponto tem progresso `p` (0 a 1), posição, alvo e campo de visão.
+- **Roteiro da câmera:** a lista de pontos em `keys()`, em `assets/js/world/tour.js`. Cada ponto tem progresso `p` (0 a 1), posição, alvo e campo de visão. Pontos do interior usam `I(x, y, z)`. Os intervalos da porta e do portal ficam em `DOOR_OPEN` e `PORTAL_ON`.
 - **Formulário:** é demonstrativo e não envia nada. Para receber pedidos, troque o `submit` em `assets/js/ui.js` por um `fetch` para um serviço como Formspree ou para o seu backend.
 
 Os números do projeto (áreas, altitude, insolação etc.) são de exemplo.

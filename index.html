@@ -96,15 +96,13 @@
         <li><button type="button" data-goto="1">Projeto</button></li>
       </ol>
 
-      <div class="flash" id="flash" aria-hidden="true"></div>
-
       <section class="lume" id="lume" aria-label="Casa Lume, apresentação do projeto" inert>
         <picture>
           <source media="(orientation: portrait)" srcset="assets/renders/lume-hero-portrait.jpg">
           <img class="lume__img" id="lumeImg" src="assets/renders/lume-hero.jpg" width="2560" height="1440" decoding="async" alt="Casa Lume à noite, vista do terraço com a piscina iluminada e a serra ao fundo">
         </picture>
         <div class="lume__shade" aria-hidden="true"></div>
-        <nav class="lume__nav" aria-label="Prancha do projeto">
+        <nav class="lume__nav anim" aria-label="Prancha do projeto">
           <span class="lume__brand">MIRANTE</span>
           <ul>
             <li><a href="#analise" data-board="analise">Análise</a></li>
@@ -116,11 +114,11 @@
           <button class="pill pill--glass" type="button" data-goto="0">Refazer o passeio 3D <span aria-hidden="true">↺</span></button>
         </nav>
         <div class="lume__intro">
-          <p class="eyebrow">Residência 01 · Mirante</p>
-          <h2 class="lume__title"><span>Casa</span>Lume</h2>
-          <p class="lume__place">Serra da Mantiqueira — MG</p>
-          <p class="lume__text">Uma casa de pedra e vidro entre a floresta e a água. O volume central fica aceso à noite e se reflete inteiro no lago.</p>
-          <ol class="lume__timeline">
+          <p class="eyebrow anim" style="--d:.05s">Residência 01 · Mirante</p>
+          <h2 class="lume__title"><span class="mask"><span style="--d:.12s">Casa</span></span><span class="mask"><span style="--d:.2s">Lume</span></span></h2>
+          <p class="lume__place anim" style="--d:.42s">Serra da Mantiqueira — MG</p>
+          <p class="lume__text anim" style="--d:.5s">Uma casa de pedra e vidro entre a floresta e a água. O volume central fica aceso à noite e se reflete inteiro no lago.</p>
+          <ol class="lume__timeline anim" style="--d:.6s">
             <li><span>2023</span>Leitura do terreno e topografia</li>
             <li><span>2024</span>Projeto executivo e licença ambiental</li>
             <li><span>2025</span>Obra: fundação em rocha e estrutura em MLC</li>
@@ -128,10 +126,10 @@
           </ol>
         </div>
         <dl class="lume__stats">
-          <div><dt>680 m²</dt><dd>área construída</dd></div>
-          <div><dt>4</dt><dd>suítes</dd></div>
-          <div><dt>1.640 m</dt><dd>altitude</dd></div>
-          <div><dt>10 m</dt><dd>pé-direito do salão</dd></div>
+          <div class="anim" style="--d:.55s"><dt>680 m²</dt><dd>área construída</dd></div>
+          <div class="anim" style="--d:.62s"><dt>4</dt><dd>suítes</dd></div>
+          <div class="anim" style="--d:.69s"><dt>1.640 m</dt><dd>altitude</dd></div>
+          <div class="anim" style="--d:.76s"><dt>10 m</dt><dd>pé-direito do salão</dd></div>
         </dl>
         <a class="lume__wedge" href="#analise" data-board="analise">
           <span>01</span>
