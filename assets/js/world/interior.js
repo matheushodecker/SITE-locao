@@ -87,7 +87,7 @@ function books(group, x0, x1, zFace, y0, shelves, shelfGap, facing, r) {
     let p, sc;
     if (facing === 'x+' || facing === 'x-') {
       p = new THREE.Vector3(zFace, b.y, b.x);
-      sc = new THREE.Vector3(1, b.h, b.w);
+      sc = new THREE.Vector3(b.w, b.h, 1);
       q.setFromEuler(new THREE.Euler(b.tilt, Math.PI / 2, 0));
     } else {
       p = new THREE.Vector3(b.x, b.y, zFace);
@@ -517,42 +517,102 @@ export function buildInterior(renderer) {
   const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.09, 16), new THREE.MeshStandardMaterial({ color: '#f2efe9', roughness: 0.3 }));
   mug.position.set(30.85, 0.82, -9.0);
   g.add(mug);
-  // notebook: dobradiça em x = 31.07, tela inclinada 15° para trás, voltada para -x
-  const laptop = new THREE.Group();
-  const base = new THREE.Mesh(box(0.235, 0.014, 0.34), new THREE.MeshStandardMaterial({ color: '#8f9399', roughness: 0.35, metalness: 0.7 }));
-  base.position.set(-0.115, 0.007, 0);
-  laptop.add(base);
-  const lid = new THREE.Group();
-  const lidBack = new THREE.Mesh(box(0.008, 0.225, 0.34), base.material);
-  lidBack.position.set(0.006, 0.112, 0);
-  lid.add(lidBack);
-  const SCW = 2560, SCH = 1600;
+  // computador: monitor de 27" voltado para -x, teclado e mouse
+  const alu = new THREE.MeshStandardMaterial({ color: '#a9adb3', roughness: 0.32, metalness: 0.85 });
+  const MW = 0.6, MH = 0.3375; // tela 16:9
+  const MX = 31.5, MY = 1.08, MZ = -8.0;
+  const bezel = new THREE.Mesh(rbox(0.03, MH + 0.026, MW + 0.026, 0.006), new THREE.MeshStandardMaterial({ color: '#141517', roughness: 0.4 }));
+  bezel.position.set(MX + 0.017, MY, MZ);
+  g.add(bezel);
+  const housing = new THREE.Mesh(rbox(0.04, MH * 0.78, MW * 0.78, 0.015), alu);
+  housing.position.set(MX + 0.045, MY, MZ);
+  g.add(housing);
+  const neck = new THREE.Mesh(rbox(0.03, 0.27, 0.08, 0.01), alu);
+  neck.position.set(MX + 0.09, 0.905, MZ);
+  neck.rotation.z = -0.12;
+  g.add(neck);
+  const foot = new THREE.Mesh(rbox(0.21, 0.012, 0.25, 0.005), alu);
+  foot.position.set(MX + 0.05, 0.782, MZ);
+  g.add(foot);
+  // tela: B = página do projeto (embaixo), A = navegador com os projetos (em cima, some ao "clicar")
+  const SCW = 2560, SCH = 1440, CHROME = 84;
   const screenCanvas = T.canvas(SCW, SCH);
   const sctx = screenCanvas.getContext('2d');
   sctx.fillStyle = '#0b1622';
   sctx.fillRect(0, 0, SCW, SCH);
   const screenTex = T.toTexture(screenCanvas);
   const screenMat = new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false });
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.318, 0.2), screenMat);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(MW, MH), screenMat);
   screen.rotation.y = -Math.PI / 2;
-  screen.position.set(0.0, 0.112, 0);
-  lid.add(screen);
-  lid.rotation.z = -0.26;
-  laptop.add(lid);
-  laptop.position.set(31.07, 0.776, -8);
-  g.add(laptop);
-  const screenGlow = new THREE.PointLight('#9ec8ff', 1.2, 2.5, 2);
-  screenGlow.position.set(30.85, 0.95, -8);
+  screen.position.set(MX - 0.001, MY, MZ);
+  g.add(screen);
+  const listCanvas = T.canvas(2048, 1152);
+  const lctx = listCanvas.getContext('2d');
+  lctx.fillStyle = '#0b1622';
+  lctx.fillRect(0, 0, 2048, 1152);
+  const listTex = T.toTexture(listCanvas);
+  const listMat = new THREE.MeshBasicMaterial({ map: listTex, transparent: true, toneMapped: false });
+  const listScreen = new THREE.Mesh(new THREE.PlaneGeometry(MW, MH), listMat);
+  listScreen.rotation.y = -Math.PI / 2;
+  listScreen.position.set(MX - 0.0025, MY, MZ);
+  listScreen.renderOrder = 4;
+  g.add(listScreen);
+  const screenGlow = new THREE.PointLight('#a8ccff', 0.45, 2.2, 2);
+  screenGlow.position.set(MX - 0.4, MY, MZ);
   scene.add(screenGlow);
-  // cadeira afastada e tapete
+  const kb = new THREE.Mesh(rbox(0.13, 0.012, 0.4, 0.005), alu);
+  kb.position.set(30.92, 0.782, MZ);
+  g.add(kb);
+  const keys = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.11).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: T.toTexture(T.keyboard()), color: '#9a9c9e', roughness: 0.7 }));
+  keys.position.set(30.92, 0.7885, MZ);
+  g.add(keys);
+  const mouse = new THREE.Mesh(rbox(0.1, 0.028, 0.058, 0.02), new THREE.MeshStandardMaterial({ color: '#b9b7b3', roughness: 0.45 }));
+  mouse.position.set(30.95, 0.79, -7.62);
+  g.add(mouse);
+
+  // cadeira ergonômica (de frente para +x); começa encostada na mesa
   const chair = new THREE.Group();
-  const cs = new THREE.Mesh(rbox(0.55, 0.1, 0.55, 0.04), M.fabricDark);
-  cs.position.y = 0.46;
-  const cb = new THREE.Mesh(rbox(0.1, 0.55, 0.55, 0.04), M.fabricDark);
-  cb.position.set(-0.26, 0.76, 0);
-  chair.add(cs, cb);
-  chair.position.set(30.3, 0, -9.65);
-  chair.rotation.y = 0.6;
+  const mesh = new THREE.MeshStandardMaterial({ color: '#25282c', roughness: 0.85 });
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.06, 16), M.steel);
+  hub.position.y = 0.09;
+  chair.add(hub);
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2;
+    const leg = new THREE.Mesh(rbox(0.32, 0.035, 0.05, 0.012), M.steel);
+    leg.position.set(Math.cos(a) * 0.16, 0.085, Math.sin(a) * 0.16);
+    leg.rotation.y = -a;
+    chair.add(leg);
+    const caster = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8), M.black);
+    caster.position.set(Math.cos(a) * 0.31, 0.03, Math.sin(a) * 0.31);
+    chair.add(caster);
+  }
+  const gas = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.34, 12), M.steel);
+  gas.position.y = 0.27;
+  chair.add(gas);
+  const seat = new THREE.Mesh(rbox(0.5, 0.08, 0.5, 0.035), mesh);
+  seat.position.set(0.02, 0.48, 0);
+  chair.add(seat);
+  const spine = new THREE.Mesh(rbox(0.035, 0.34, 0.06, 0.01), M.steel);
+  spine.position.set(-0.25, 0.62, 0);
+  chair.add(spine);
+  const back = new THREE.Mesh(rbox(0.05, 0.58, 0.46, 0.03), mesh);
+  back.position.set(-0.27, 0.88, 0);
+  back.rotation.z = 0.12;
+  chair.add(back);
+  const head = new THREE.Mesh(rbox(0.05, 0.14, 0.26, 0.03), mesh);
+  head.position.set(-0.33, 1.25, 0);
+  head.rotation.z = 0.12;
+  chair.add(head);
+  for (const sz of [-1, 1]) {
+    const post = new THREE.Mesh(rbox(0.03, 0.2, 0.03, 0.01), M.steel);
+    post.position.set(-0.02, 0.6, sz * 0.27);
+    chair.add(post);
+    const pad = new THREE.Mesh(rbox(0.26, 0.03, 0.07, 0.012), mesh);
+    pad.position.set(0.0, 0.71, sz * 0.27);
+    chair.add(pad);
+  }
+  const CHAIR = { tucked: [30.18, -8.0, 0], pulled: [29.28, -8.62, 0.62], seated: [29.8, -8.0, 0] };
+  chair.position.set(CHAIR.tucked[0], 0, CHAIR.tucked[1]);
   g.add(chair);
   const prug = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 2.4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: T.toTexture(T.persian()), roughness: 1 }));
   prug.position.set(30.4, 0.012, -8);
@@ -640,46 +700,191 @@ export function buildInterior(renderer) {
     }
   }
 
-  // A tela mostra a página do projeto como ela aparece no navegador: a região central tem a
-  // proporção da janela e reproduz a imagem (object-fit: cover) e o sombreado do CSS.
+  // Barra do navegador desenhada no topo das telas.
+  function chrome(ctx, W, H, ch, url) {
+    ctx.fillStyle = '#e7ecee';
+    ctx.fillRect(0, 0, W, ch);
+    ctx.fillStyle = '#cfd6d9';
+    ctx.fillRect(0, ch - 2, W, 2);
+    ['#ff6159', '#ffbd2e', '#28c941'].forEach((c, i) => {
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.arc(ch * 0.45 + i * ch * 0.32, ch / 2, ch * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(W * 0.3, ch * 0.2, W * 0.4, ch * 0.6, ch * 0.3);
+    ctx.fill();
+    ctx.fillStyle = '#4b5a63';
+    ctx.font = `500 ${Math.round(ch * 0.3)}px "JetBrains Mono", monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(url, W / 2, ch / 2 + 1);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  // Região da tela que vira a janela do navegador: área abaixo da barra, na proporção da janela.
+  function region(aspect) {
+    const cw = SCW, chh = SCH - CHROME;
+    let rw = cw, rh = cw / aspect;
+    if (rh > chh) {
+      rh = chh;
+      rw = chh * aspect;
+    }
+    return { x: (cw - rw) / 2, y: CHROME + (chh - rh) / 2, w: rw, h: rh };
+  }
+  function screenRegion(aspect) {
+    const r = region(aspect);
+    const u = (r.x + r.w / 2) / SCW, v = (r.y + r.h / 2) / SCH;
+    // plano da tela: largura em z (+z à direita de quem olha para +x), altura em y
+    const center = new THREE.Vector3(MX - 0.001, MY + (0.5 - v) * MH, MZ + (u - 0.5) * MW);
+    return { center, height: (r.h / SCH) * MH };
+  }
+
+  // A tela mostra a página do projeto exatamente como no navegador: imagem (object-fit: cover)
+  // e o sombreado do CSS, na região com a proporção da janela.
   function setScreen(img, aspect = 16 / 10, mobile = false) {
     const W = SCW, H = SCH;
+    const r = region(aspect);
     const cover = (x, y, w, h) => {
       if (!img) return;
       const s = Math.max(w / img.naturalWidth, h / img.naturalHeight);
       const iw = img.naturalWidth * s, ih = img.naturalHeight * s;
       sctx.drawImage(img, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih);
     };
-    sctx.fillStyle = '#06121d';
+    sctx.fillStyle = '#0a1622';
     sctx.fillRect(0, 0, W, H);
-    cover(0, 0, W, H);
-    sctx.fillStyle = 'rgba(5,15,24,0.5)';
-    sctx.fillRect(0, 0, W, H);
-    let rw = W, rh = W / aspect;
-    if (aspect < W / H) {
-      rh = H;
-      rw = H * aspect;
-    }
-    const rx = (W - rw) / 2, ry = (H - rh) / 2;
+    chrome(sctx, W, H, CHROME, 'mirante.arq.br/casa-lume');
+    // fora da região (quando a janela é mais estreita que o monitor) a imagem continua, escurecida
+    cover(0, CHROME, W, H - CHROME);
+    sctx.fillStyle = 'rgba(6,16,26,0.72)';
+    sctx.fillRect(0, CHROME, W, H - CHROME);
     sctx.save();
     sctx.beginPath();
-    sctx.rect(rx, ry, rw, rh);
+    sctx.rect(r.x, r.y, r.w, r.h);
     sctx.clip();
-    cover(rx, ry, rw, rh);
+    cover(r.x, r.y, r.w, r.h);
     const grad = (x0, y0, x1, y1, stops) => {
-      const g = sctx.createLinearGradient(x0, y0, x1, y1);
-      stops.forEach(([o, a]) => g.addColorStop(o, `rgba(5,15,24,${a})`));
-      sctx.fillStyle = g;
-      sctx.fillRect(rx, ry, rw, rh);
+      const gr = sctx.createLinearGradient(x0, y0, x1, y1);
+      stops.forEach(([o, a]) => gr.addColorStop(o, `rgba(5,15,24,${a})`));
+      sctx.fillStyle = gr;
+      sctx.fillRect(r.x, r.y, r.w, r.h);
     };
     if (mobile) {
-      grad(0, ry, 0, ry + rh, [[0, 0.88], [0.46, 0.55], [0.7, 0.15], [1, 0.55]]);
+      grad(0, r.y, 0, r.y + r.h, [[0, 0.88], [0.46, 0.55], [0.7, 0.15], [1, 0.55]]);
     } else {
-      grad(0, ry, 0, ry + rh, [[0, 0.6], [0.2, 0]]);
-      grad(rx, 0, rx + rw, 0, [[0, 0.86], [0.34, 0.5], [0.58, 0]]);
+      grad(0, r.y, 0, r.y + r.h, [[0, 0.6], [0.2, 0]]);
+      grad(r.x, 0, r.x + r.w, 0, [[0, 0.86], [0.34, 0.5], [0.58, 0]]);
     }
     sctx.restore();
     screenTex.needsUpdate = true;
+  }
+
+  // Página "Projetos" com as fichas das casas; o cursor está sobre a Casa Lume.
+  function setPortfolio(imgs = []) {
+    const W = 2048, H = 1152, ch = 68;
+    const c = lctx;
+    c.fillStyle = '#07131e';
+    c.fillRect(0, 0, W, H);
+    chrome(c, W, H, ch, 'mirante.arq.br/projetos');
+    c.fillStyle = '#f2f7f7';
+    c.font = '900 30px Archivo, sans-serif';
+    if ('fontStretch' in c) c.fontStretch = 'expanded';
+    c.fillText('MIRANTE', 70, ch + 70);
+    c.font = '500 18px "JetBrains Mono", monospace';
+    c.fillStyle = 'rgba(242,247,247,0.7)';
+    ['PROJETOS', 'ESTÚDIO', 'CONTATO'].forEach((t, i) => c.fillText(t, W - 520 + i * 170, ch + 66));
+    c.fillStyle = '#f2f7f7';
+    c.font = '900 92px Archivo, sans-serif';
+    c.fillText('PROJETOS', 70, ch + 230);
+    c.font = '400 22px Archivo, sans-serif';
+    c.fillStyle = 'rgba(242,247,247,0.75)';
+    c.fillText('Casas de montanha, de praia e de campo. 2019 — 2026', 72, ch + 280);
+    const cards = [
+      { t: 'CASA LUME', tags: ['Serra da Mantiqueira', '680 m²', '2026'], img: imgs[0], on: true },
+      { t: 'CASA BRISA', tags: ['Ubatuba', '420 m²', '2024'], img: imgs[1] },
+      { t: 'REFÚGIO PEDRA', tags: ['Campos do Jordão', '510 m²', '2023'], img: imgs[2] },
+    ];
+    const gx = 70, gy = ch + 330, gw = (W - 140 - 2 * 40) / 3, gh = gw * 0.66;
+    cards.forEach((cd, i) => {
+      const x = gx + i * (gw + 40);
+      c.save();
+      c.beginPath();
+      c.roundRect(x, gy, gw, gh, 14);
+      c.clip();
+      c.fillStyle = '#16324a';
+      c.fillRect(x, gy, gw, gh);
+      if (cd.img) {
+        const s = Math.max(gw / cd.img.naturalWidth, gh / cd.img.naturalHeight);
+        const iw = cd.img.naturalWidth * s, ih = cd.img.naturalHeight * s;
+        c.globalAlpha = cd.on ? 1 : 0.55;
+        c.drawImage(cd.img, x + (gw - iw) / 2, gy + (gh - ih) / 2, iw, ih);
+        c.globalAlpha = 1;
+      }
+      c.restore();
+      if (cd.on) {
+        c.strokeStyle = '#ffb65c';
+        c.lineWidth = 6;
+        c.beginPath();
+        c.roundRect(x - 3, gy - 3, gw + 6, gh + 6, 16);
+        c.stroke();
+      }
+      c.fillStyle = cd.on ? '#f2f7f7' : 'rgba(242,247,247,0.6)';
+      c.font = '900 38px Archivo, sans-serif';
+      c.fillText(cd.t, x, gy + gh + 62);
+      let tx = x;
+      c.font = '500 17px "JetBrains Mono", monospace';
+      cd.tags.forEach((tg) => {
+        const tw = c.measureText(tg.toUpperCase()).width + 30;
+        c.strokeStyle = cd.on ? 'rgba(255,182,92,0.9)' : 'rgba(242,247,247,0.35)';
+        c.lineWidth = 2;
+        c.beginPath();
+        c.roundRect(tx, gy + gh + 88, tw, 38, 19);
+        c.stroke();
+        c.fillStyle = cd.on ? '#ffb65c' : 'rgba(242,247,247,0.6)';
+        c.fillText(tg.toUpperCase(), tx + 15, gy + gh + 113);
+        tx += tw + 12;
+      });
+    });
+    // cursor sobre a Casa Lume
+    const px = gx + gw * 0.62, py = gy + gh * 0.55;
+    c.fillStyle = '#ffffff';
+    c.strokeStyle = '#111';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(px, py);
+    c.lineTo(px, py + 58);
+    c.lineTo(px + 15, py + 45);
+    c.lineTo(px + 27, py + 70);
+    c.lineTo(px + 37, py + 65);
+    c.lineTo(px + 25, py + 41);
+    c.lineTo(px + 44, py + 41);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    listTex.needsUpdate = true;
+  }
+  setPortfolio();
+
+  // 0 = lista de projetos, 1 = página da Casa Lume aberta
+  function setScreenPhase(k) {
+    listMat.opacity = 1 - k;
+    listScreen.visible = k < 0.999;
+  }
+
+  // cadeira: puxada para o lado, depois a pessoa senta e encosta na mesa
+  const ease = (t) => t * t * (3 - 2 * t);
+  function setChair(p, camX = 0) {
+    const kp = ease(Math.min(1, Math.max(0, (p - 0.83) / 0.028)));
+    const ks = ease(Math.min(1, Math.max(0, (p - 0.86) / 0.032)));
+    const L = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+    let pose = L(CHAIR.tucked, CHAIR.pulled, kp);
+    pose = L(pose, CHAIR.seated, ks);
+    if (ks >= 1) pose[0] += Math.min(0.12, Math.max(0, camX - 29.88));
+    chair.position.set(pose[0], 0, pose[1]);
+    chair.rotation.y = pose[2];
   }
 
   function update(time) {
@@ -693,5 +898,5 @@ export function buildInterior(renderer) {
     study: { pos: new THREE.Vector3(26.2, 1.55, -3.2), look: new THREE.Vector3(32, 1.25, -8.8) },
   };
 
-  return { scene, screen, setBackdrops, setScreen, update, views, enableShadows };
+  return { scene, screen, setBackdrops, setScreen, setPortfolio, setScreenPhase, setChair, screenRegion, update, views, enableShadows };
 }

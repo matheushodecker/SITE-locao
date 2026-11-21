@@ -49,6 +49,7 @@ async function main() {
   });
 
   const results = {};
+  const imgs = {};
   window.__bakeResults = results;
   const out = document.getElementById('out');
 
@@ -103,12 +104,12 @@ async function main() {
     rt.dispose();
     ao.dispose();
 
-    if (job.name === 'lume-hero') {
-      const img = new Image();
-      img.src = url;
-      await img.decode();
-      int.setScreen(img);
-    }
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    imgs[job.name] = img;
+    if (job.name === 'lume-hero') int.setScreen(img);
+    if (job.name === 'kitchen') int.setPortfolio([imgs['lume-hero'], imgs.great, imgs.kitchen]);
     const a = document.createElement('a');
     a.href = url;
     a.download = `${job.name}.jpg`;

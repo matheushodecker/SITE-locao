@@ -547,3 +547,27 @@ export function lightWash() {
   ctx.fill();
   return c;
 }
+
+// Teclado: teclas claras sobre base de alumínio.
+export function keyboard() {
+  const W = 512, H = 150;
+  const c = canvas(W, H);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#b9bdc2';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#f4f4f2';
+  const rows = 5, cols = 14;
+  for (let r = 0; r < rows; r++) {
+    for (let k = 0; k < cols; k++) {
+      const kw = (W - 20) / cols;
+      if (r === 4 && k > 3 && k < 10) continue;
+      ctx.beginPath();
+      ctx.roundRect(10 + k * kw + 2, 8 + r * ((H - 16) / rows) + 2, kw - 4, (H - 16) / rows - 4, 3);
+      ctx.fill();
+    }
+  }
+  ctx.beginPath();
+  ctx.roundRect(10 + 4 * ((W - 20) / cols) + 2, 8 + 4 * ((H - 16) / rows) + 2, 6 * ((W - 20) / cols) - 4, (H - 16) / rows - 4, 3);
+  ctx.fill();
+  return c;
+}

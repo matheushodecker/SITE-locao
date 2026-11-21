@@ -3,8 +3,8 @@
 Site de arquitetura com passeio 3D guiado pela rolagem.
 
 1. **Herói:** o nome **MIRANTE** aparece gigante atrás de uma casa à beira de um lago, e o lago reflete tudo.
-2. **Passeio:** ao rolar, a câmera atravessa o lago e a porta dupla de vidro se abre. O salão de verdade aparece pela porta, renderizado ao vivo como um "portal", e a câmera entra sem corte. Depois passa pela cozinha e pelo estúdio.
-3. **Notebook:** no estúdio, a câmera mergulha até a tela do notebook preencher a janela exatamente. Nesse instante a tela vira a página do projeto **Casa Lume**, e os textos entram em sequência.
+2. **Passeio, como uma pessoa andando:** o drone pousa no terraço e a câmera segue na altura dos olhos, com o balanço dos passos. A porta dupla de vidro abre sozinha, e o salão de verdade aparece por ela, renderizado ao vivo como um "portal". A pessoa entra sem corte e passa pelo salão e pela cozinha olhando os ambientes.
+3. **Computador:** no estúdio, a pessoa puxa a cadeira ergonômica para o lado e senta. O monitor mostra a página de projetos com as fichas das casas, ela "clica" na Casa Lume e a câmera dá zoom até a tela preencher a janela. Nesse instante a página do projeto assume, e os textos entram em sequência.
 4. **Prancha do projeto:** painéis diagonais com Análise, Ideia-guia, Função espacial, Interiores e Resposta ambiental. Em telas largas eles correm na horizontal; no celular, na vertical.
 5. **Contato:** formulário e rodapé.
 

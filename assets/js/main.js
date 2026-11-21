@@ -7,7 +7,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { buildExterior } from './world/exterior.js';
 import { buildInterior } from './world/interior.js';
-import { createTour, CHAPTERS, OFFSET, DOOR_OPEN, PORTAL_ON } from './world/tour.js';
+import { createTour, CHAPTERS, OFFSET, DOOR_OPEN, PORTAL_ON, CLICK } from './world/tour.js';
 import { createStills, SHOTS, isoSVG } from './world/renders.js';
 import { clamp, smoothstep, lerp } from './world/noise.js';
 import { initBoard } from './board.js';
@@ -81,7 +81,7 @@ async function start() {
   const int = buildInterior(renderer);
   progress(48);
   await frame();
-  const tour = createTour({ screen: int.screen });
+  const tour = createTour({ screen: int.screen, region: (a) => int.screenRegion(a) });
   const camera = new THREE.PerspectiveCamera(36, W / H, 0.1, 4000);
 
   // ---------- paisagens das janelas (renderizadas a partir da cena externa) ----------
@@ -115,6 +115,9 @@ async function start() {
     await new Promise((r) => { lumeImg.onload = r; setTimeout(r, 4000); });
   }
   await refreshScreen();
+  // a lista de projetos que aparece no monitor antes do "clique"
+  const thumbs = await Promise.all(['assets/renders/lume-hero.jpg', 'assets/renders/great.jpg', 'assets/renders/kitchen.jpg'].map((u) => loadImage(u, 8000)));
+  int.setPortfolio([screenImg && screenImg.naturalWidth ? (thumbs[0] || screenImg) : thumbs[0], thumbs[1], thumbs[2]]);
   progress(78);
   ui.setIso(isoSVG(ext.isoMeshes));
   ext.wordmark.visible = true;
@@ -266,13 +269,17 @@ async function start() {
     const aspect = W / H;
     const { which, look } = tour.apply(camera, cur, aspect);
     // no fim do mergulho: sem vinheta, grão, bloom e tone mapping (a tela fica idêntica à página)
-    const endK = smoothstep(0.92, 0.98, cur);
+    const endK = smoothstep(0.95, 0.982, cur);
     grade.uniforms.toneMix.value = endK;
     // menos brilho perto da fachada de vidro (a câmera encosta nas janelas acesas)
-    const nearDoor = smoothstep(0.215, 0.27, cur) * (1 - smoothstep(0.31, 0.34, cur));
-    bloom.strength = 0.45 * (1 - endK) * (1 - 0.75 * nearDoor);
-    stageEl.style.setProperty('--shade', (1 - smoothstep(0.86, 0.95, cur)).toFixed(3));
+    const nearDoor = smoothstep(0.15, 0.205, cur) * (1 - smoothstep(0.31, 0.34, cur));
+    const nearDesk = smoothstep(0.84, 0.88, cur);
+    bloom.strength = 0.45 * (1 - endK) * (1 - 0.85 * nearDoor) * (1 - 0.6 * nearDesk);
+    stageEl.style.setProperty('--shade', (1 - smoothstep(0.9, 0.97, cur)).toFixed(3));
 
+    // cadeira puxada e tela do computador (lista de projetos → página da Casa Lume)
+    int.setChair(cur, which === 'int' ? camera.position.x : 0);
+    int.setScreenPhase(smoothstep(CLICK[0], CLICK[1], cur));
     if (which === 'ext') {
       const heroW = 1 - smoothstep(0.0, 0.08, cur);
       const ease = 1 - Math.pow(1 - intro, 3);
